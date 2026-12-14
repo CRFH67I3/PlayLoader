@@ -12,8 +12,8 @@ PlayLoader is a Swift Playgrounds app that lets you install [SideStore](https://
 
 ## Requirements
 
-- iPad running iOS 16.0 or later (iPhone is unsupported until we come up with an iPhone install method)
-- Swift Playgrounds 4.0 or later 
+- iPad running iPadOS 27 or later (iPhone is unsupported until we come up with an iPhone install method) (you can use the app on older iOS versions however you won't be able to generate a pairing file)
+- Swift Playgrounds 
 
 ## How did we do this?
 
