@@ -6,6 +6,7 @@ final class PairingController: ObservableObject {
     enum Phase: Equatable {
         case idle
         case waiting
+        case importing
         case paired(PairedDeviceInfo)
         case failed(String)
     }
@@ -69,6 +70,44 @@ final class PairingController: ObservableObject {
         phase = .idle
     }
 
+    func importPairingFile(from result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            phase = .importing
+            justPaired = false
+            Task {
+                do {
+                    guard url.startAccessingSecurityScopedResource() else {
+                        throw PairingImportError.accessDenied
+                    }
+                    defer { url.stopAccessingSecurityScopedResource() }
+
+                    let pairingFile = try RPPairingFile(at: url)
+                    let device = try await DeviceConnection.open(pairingFileAt: url)
+
+                    let udid = try await device.getUDID()
+                    let lockdown = try await device.connect(to: LockdownClient.self)
+                    defer { lockdown.close() }
+
+                    let info = PairedDeviceInfo(
+                        name: try await lockdown.getValue(key: "DeviceName"),
+                        model: try await lockdown.getValue(key: "ProductType"),
+                        udid: udid
+                    )
+                    try PairingStore.save(pairingFile: pairingFile, info: info)
+                    phase = .paired(info)
+                } catch {
+                    fail(error)
+                }
+            }
+        case .failure(let error):
+            if let error = error as? CocoaError, error.code == .userCancelled {
+                return
+            }
+            fail(error)
+        }
+    }
+
     private func finish(_ device: PairedDevice) async {
         do {
             try PairingStore.save(device)
@@ -97,5 +136,13 @@ final class PairingController: ObservableObject {
         let server = self.server
         self.server = nil
         await server?.stop()
+    }
+}
+
+private enum PairingImportError: LocalizedError {
+    case accessDenied
+
+    var errorDescription: String? {
+        "PlayLoader couldn't access the selected pairing file."
     }
 }

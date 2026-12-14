@@ -23,8 +23,12 @@ enum PairingStore {
     }
 
     static func save(_ device: PairedDevice) throws {
-        try device.pairingFile.write(to: pairingFileURL)
         let info = PairedDeviceInfo(name: device.name, model: device.model, udid: device.udid)
+        try save(pairingFile: device.pairingFile, info: info)
+    }
+
+    static func save(pairingFile: RPPairingFile, info: PairedDeviceInfo) throws {
+        try pairingFile.write(to: pairingFileURL)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .xml
         try encoder.encode(info).write(to: deviceInfoURL, options: .atomic)
@@ -35,7 +39,11 @@ enum PairingStore {
     }
 
     static func deviceAltIRK() -> Data? {
-        guard let data = try? Data(contentsOf: pairingFileURL),
+        deviceAltIRK(from: pairingFileURL)
+    }
+
+    static func deviceAltIRK(from url: URL) -> Data? {
+        guard let data = try? Data(contentsOf: url),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
             return nil
         }

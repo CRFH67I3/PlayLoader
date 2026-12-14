@@ -24,22 +24,25 @@ enum DeviceConnection {
 
     static func open() async throws -> RemoteDevice {
         guard PairingStore.hasPairing else { throw DeviceConnectionError.notPaired }
-        let pairingFile = try PairingStore.loadPairingFile()
-        let port = try await remotePairingPort()
+        return try await open(pairingFileAt: PairingStore.pairingFileURL)
+    }
 
+    static func open(pairingFileAt url: URL) async throws -> RemoteDevice {
+        let pairingFile = try RPPairingFile(at: url)
+        let port = try await remotePairingPort(altIRK: PairingStore.deviceAltIRK(from: url))
         let device = try RemoteDevice(host: ConnectionCheck.deviceHost, port: port, pairingFile: pairingFile)
         try await device.connect()
         return device
     }
 
-    static func remotePairingPort() async throws -> UInt16 {
+    static func remotePairingPort(altIRK: Data? = PairingStore.deviceAltIRK()) async throws -> UInt16 {
         let results = await browse(for: .seconds(3))
-        guard let result = pick(results) else { throw DeviceConnectionError.serviceNotFound }
+        guard let result = pick(results, altIRK: altIRK) else { throw DeviceConnectionError.serviceNotFound }
         return try await resolvePort(result.endpoint)
     }
 
-    private static func pick(_ results: [NWBrowser.Result]) -> NWBrowser.Result? {
-        if let altIRK = PairingStore.deviceAltIRK(), altIRK.count == 16 {
+    private static func pick(_ results: [NWBrowser.Result], altIRK: Data?) -> NWBrowser.Result? {
+        if let altIRK, altIRK.count == 16 {
             let match = results.first { result in
                 guard case let .bonjour(txt) = result.metadata,
                       let identifier = txt["identifier"],
