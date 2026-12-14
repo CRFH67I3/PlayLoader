@@ -1,0 +1,108 @@
+import Foundation
+import Network
+import RSDCore
+
+enum DeviceConnectionError: LocalizedError {
+    case notPaired
+    case serviceNotFound
+    case portUnavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .notPaired:
+            "Pair this device first."
+        case .serviceNotFound:
+            "Couldn't find this device's remote pairing service. Make sure Wi-Fi is on."
+        case .portUnavailable:
+            "Couldn't resolve the remote pairing port."
+        }
+    }
+}
+
+enum DeviceConnection {
+    static let serviceType = "_remotepairing._tcp"
+
+    static func open() async throws -> RemoteDevice {
+        guard PairingStore.hasPairing else { throw DeviceConnectionError.notPaired }
+        let pairingFile = try PairingStore.loadPairingFile()
+        let port = try await remotePairingPort()
+
+        let device = try RemoteDevice(host: ConnectionCheck.deviceHost, port: port, pairingFile: pairingFile)
+        try await device.connect()
+        return device
+    }
+
+    static func remotePairingPort() async throws -> UInt16 {
+        let results = await browse(for: .seconds(3))
+        guard let result = pick(results) else { throw DeviceConnectionError.serviceNotFound }
+        return try await resolvePort(result.endpoint)
+    }
+
+    private static func pick(_ results: [NWBrowser.Result]) -> NWBrowser.Result? {
+        if let altIRK = PairingStore.deviceAltIRK(), altIRK.count == 16 {
+            let match = results.first { result in
+                guard case let .bonjour(txt) = result.metadata,
+                      let identifier = txt["identifier"],
+                      let tag = txt["authTag"].flatMap({ Data(base64Encoded: $0) }) else {
+                    return false
+                }
+                return SipHash.authTag(altIRK: altIRK, identifier: identifier) == tag
+            }
+            if let match { return match }
+        }
+        return results.count == 1 ? results.first : nil
+    }
+
+    private static func browse(for duration: Duration) async -> [NWBrowser.Result] {
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: serviceType, domain: nil), using: .tcp)
+        let latest = Latest()
+        browser.browseResultsChangedHandler = { results, _ in
+            latest.results = Array(results)
+        }
+        browser.start(queue: .global())
+        try? await Task.sleep(for: duration)
+        browser.cancel()
+        return latest.results
+    }
+
+    private static func resolvePort(_ endpoint: NWEndpoint) async throws -> UInt16 {
+        let connection = NWConnection(to: endpoint, using: .tcp)
+        let once = Once()
+
+        return try await withCheckedThrowingContinuation { continuation in
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    if case let .hostPort(_, port) = connection.currentPath?.remoteEndpoint {
+                        once.run { continuation.resume(returning: port.rawValue) }
+                    } else {
+                        once.run { continuation.resume(throwing: DeviceConnectionError.portUnavailable) }
+                    }
+                    connection.cancel()
+                case .failed(let error):
+                    once.run { continuation.resume(throwing: error) }
+                case .cancelled:
+                    once.run { continuation.resume(throwing: DeviceConnectionError.portUnavailable) }
+                default:
+                    break
+                }
+            }
+            connection.start(queue: .global())
+            Task {
+                try? await Task.sleep(for: .seconds(5))
+                once.run { continuation.resume(throwing: DeviceConnectionError.portUnavailable) }
+                connection.cancel()
+            }
+        }
+    }
+
+    private final class Latest: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: [NWBrowser.Result] = []
+
+        var results: [NWBrowser.Result] {
+            get { lock.withLock { value } }
+            set { lock.withLock { value = newValue } }
+        }
+    }
+}

@@ -1,0 +1,144 @@
+import Foundation
+import RSDCore
+
+enum AppInstallerError: LocalizedError {
+    case noApp
+    case notSigned
+
+    var errorDescription: String? {
+        switch self {
+        case .noApp:
+            "The IPA has no app inside Payload."
+        case .notSigned:
+            "Sign in with your Apple ID (step 4) so PlayLoader can sign this app."
+        }
+    }
+}
+
+enum InstallStep: Int, CaseIterable {
+    case download
+    case unpack
+    case sign
+    case upload
+    case install
+
+    var title: String {
+        switch self {
+        case .download: "Download"
+        case .unpack: "Unpack"
+        case .sign: "Sign"
+        case .upload: "Upload"
+        case .install: "Install"
+        }
+    }
+}
+
+struct InstallProgress: Equatable {
+    var step: InstallStep
+    var fraction: Double
+    var detail: String?
+}
+
+enum AppInstaller {
+    static func install(
+        ipa: URL,
+        provisioner: Provisioner?,
+        progress: @escaping @MainActor (InstallProgress) -> Void
+    ) async throws {
+        let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        await progress(InstallProgress(step: .unpack, fraction: 0))
+        try ZipArchive.extract(ipa, to: workspace)
+        let app = try findApp(in: workspace)
+        if !isSigned(app, for: PairingStore.deviceInfo?.udid) {
+            guard let provisioner else { throw AppInstallerError.notSigned }
+            await progress(InstallProgress(step: .sign, fraction: 0))
+            try await provisioner.sign(app: app) { fraction, detail in
+                await progress(InstallProgress(step: .sign, fraction: fraction, detail: detail))
+            }
+        }
+
+        await progress(InstallProgress(step: .upload, fraction: 0, detail: "Connecting"))
+        let device = try await DeviceConnection.open()
+
+        let files = try files(in: app)
+        let total = max(1, files.reduce(0) { $0 + $1.size })
+        let stagingPath = "PublicStaging/\(app.lastPathComponent)"
+
+        let afc = try await device.connect(to: AFCClient.self)
+        defer { afc.close() }
+        try? await afc.removeAll(stagingPath)
+        try? await afc.makeDirectory("PublicStaging")
+        try await afc.makeDirectory(stagingPath)
+
+        var uploaded = 0
+        for file in files {
+            let path = "\(stagingPath)/\(file.relativePath)"
+            if file.isDirectory {
+                try await afc.makeDirectory(path)
+                continue
+            }
+            let contents = try Data(contentsOf: file.url, options: .mappedIfSafe)
+            try await afc.writeFile(path, contents: contents) { sent in
+                uploaded += sent
+                let fraction = Double(uploaded) / Double(total)
+                Task { await progress(InstallProgress(step: .upload, fraction: fraction)) }
+            }
+        }
+
+        let installer = try await device.connect(to: InstallationProxyClient.self)
+        defer { installer.close() }
+        try await installer.install(packagePath: stagingPath) { percent in
+            Task { await progress(InstallProgress(step: .install, fraction: Double(percent) / 100)) }
+        }
+        await progress(InstallProgress(step: .install, fraction: 1))
+    }
+
+    /// True when the app already carries a signature and a profile that includes this device.
+    private static func isSigned(_ app: URL, for udid: String?) -> Bool {
+        guard let udid,
+              FileManager.default.fileExists(atPath: app.appendingPathComponent("_CodeSignature").path),
+              let data = try? Data(contentsOf: app.appendingPathComponent("embedded.mobileprovision")),
+              let profile = try? ProvisioningProfile(data: data) else {
+            return false
+        }
+        return profile.devices.contains { $0.caseInsensitiveCompare(udid) == .orderedSame }
+    }
+
+    private static func findApp(in workspace: URL) throws -> URL {
+        let payload = workspace.appendingPathComponent("Payload")
+        let apps = (try? FileManager.default.contentsOfDirectory(at: payload, includingPropertiesForKeys: nil))?
+            .filter { $0.pathExtension == "app" } ?? []
+        guard apps.count == 1 else { throw AppInstallerError.noApp }
+        return apps[0]
+    }
+
+    private struct BundleFile {
+        var url: URL
+        var relativePath: String
+        var isDirectory: Bool
+        var size: Int
+    }
+
+    private static func files(in app: URL) throws -> [BundleFile] {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey]
+        guard let enumerator = FileManager.default.enumerator(at: app, includingPropertiesForKeys: keys) else {
+            return []
+        }
+        let base = app.standardizedFileURL.path + "/"
+        var result: [BundleFile] = []
+        for case let url as URL in enumerator {
+            let values = try url.resourceValues(forKeys: Set(keys))
+            let path = url.standardizedFileURL.path
+            guard path.hasPrefix(base) else { continue }
+            result.append(BundleFile(
+                url: url,
+                relativePath: String(path.dropFirst(base.count)),
+                isDirectory: values.isDirectory ?? false,
+                size: values.fileSize ?? 0
+            ))
+        }
+        return result
+    }
+}
