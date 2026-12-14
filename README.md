@@ -15,6 +15,19 @@ PlayLoader is a Swift Playgrounds app that lets you install [SideStore](https://
 - iPad running iOS 16.0 or later (iPhone is unsupported until we come up with an iPhone install method)
 - Swift Playgrounds 4.0 or later 
 
+## How did we do this?
+
+Swift Playgrounds can build and run real apps right on an iPad, but only from Swift source code. It can't link prebuilt libraries, build Rust or C/C++ code (which is what EM Proxy + more is written in), or use C headers. Almost every tool that installs apps without a computer is built on exactly those, so we rewrote the parts we needed in Swift! (this was very hard :3) Our rewrites do still need refactoring, and we're working on them whenever we can.
+
+| What SideStore and others use | Why it can't run in Swift Playgrounds | What PlayLoader uses instead |
+| --- | --- | --- |
+| em_proxy (Rust) | Ships as a prebuilt framework | [PlayProxy](https://github.com/PlayLoader/PlayProxy), a WireGuard loopback in Swift. CryptoKit has no BLAKE2s, so we wrote that too |
+| minimuxer / idevice (Rust), libimobiledevice (C) | Rust and C can't be built | [swift-rsd](https://github.com/IntelRyzenYT/swift-rsd): Apple's remote pairing, the encrypted device tunnel and a small TCP/IP stack, all in Swift |
+| AltSign (Objective-C/C++), Rust anisette clients | Not Swift, and need prebuilt libraries | [yupsette](https://github.com/PlayLoader/yupsette): Apple ID sign-in, anisette v3 and Apple's developer services in Swift |
+| zsign / ldid (C++) | C++ can't be built | Apple's own code signer in Security.framework |
+| ZIP and device-service libraries | Extra C or prebuilt dependencies | Our own Swift ZIP reader (using Apple's Compression) and Swift clients for the device's upload and install services |
+
+
 ## How to use
 
 1. Download the swift package from [Releases](https://github.com/PlayLoader/PlayLoader/releases)
@@ -23,7 +36,8 @@ PlayLoader is a Swift Playgrounds app that lets you install [SideStore](https://
 4. Open the app in Swift Playgrounds
 5. Run the app to install SideStore
 6. Follow the on-screen instructions
-7. **Once installed, you will be able to use full SideStore whenever!**
+
+**Once installed, you will be able to use full SideStore whenever!**
 
 ## Credits
 
