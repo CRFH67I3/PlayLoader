@@ -29,7 +29,11 @@ enum DeviceConnection {
 
     static func open(pairingFileAt url: URL) async throws -> RemoteDevice {
         let pairingFile = try RPPairingFile(at: url)
-        let port = try await remotePairingPort(altIRK: PairingStore.deviceAltIRK(from: url))
+        return try await open(pairingFile: pairingFile, altIRK: PairingStore.deviceAltIRK(from: url))
+    }
+
+    static func open(pairingFile: RPPairingFile, altIRK: Data?) async throws -> RemoteDevice {
+        let port = try await remotePairingPort(altIRK: altIRK)
         let device = try RemoteDevice(host: ConnectionCheck.deviceHost, port: port, pairingFile: pairingFile)
         try await device.connect()
         return device

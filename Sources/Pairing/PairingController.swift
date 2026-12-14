@@ -83,7 +83,10 @@ final class PairingController: ObservableObject {
                     defer { url.stopAccessingSecurityScopedResource() }
 
                     let pairingFile = try RPPairingFile(at: url)
-                    let device = try await DeviceConnection.open(pairingFileAt: url)
+                    let device = try await DeviceConnection.open(
+                        pairingFile: pairingFile,
+                        altIRK: PairingStore.deviceAltIRK(from: url)
+                    )
 
                     let udid = try await device.getUDID()
                     let lockdown = try await device.connect(to: LockdownClient.self)
