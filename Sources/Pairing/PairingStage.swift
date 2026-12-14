@@ -1,9 +1,32 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+extension UTType {
+    static let mobileDevicePairing = UTType(filenameExtension: "mobiledevicepairing")!
+}
 
 struct PairingStage: View {
     @ObservedObject var pairing: PairingController
     let next: () -> Void
     @Environment(\.openURL) private var openURL
+
+    @State private var showPairingImporter = false
+
+    private var isPairingSupported: Bool {
+        if #available(iOS 27.0, *) {
+            true
+        } else {
+            false
+        }
+    }
+
+    private var pageMessage: String {
+        if isPairingSupported {
+            "PlayLoader will now fake a computer for pairing. Follow the instructions"
+        } else {
+            "On-device pairing is not supported on your version! Import a pairing file instead."
+        }
+    }
 
     var body: some View {
         switch pairing.phase {
@@ -11,15 +34,23 @@ struct PairingStage: View {
             WizardPage("Pairing File", subtitle: "PlayLoader needs a pairing file to enable Developer mode and install apps. Your pairing file contains sensitive information which is not sent to us and you should not be sending") {
                 PairingFileHero(paired: false)
                     .reveal(1)
-                Text("PlayLoader will now fake a computer for pairing. Follow the instructions")
+                Text(pageMessage)
                     .fixedSize(horizontal: false, vertical: true)
                     .reveal(2)
                 if case .failed(let message) = pairing.phase {
                     ErrorText(text: message)
                 }
             } buttons: {
+                Button("Import") { showPairingImporter = true }
+                    .fileImporter(isPresented: $showPairingImporter,
+                                  allowedContentTypes: [.mobileDevicePairing, .propertyList]) { result in
+                        pairing.importPairingFile(from: result)
+                    }
+                    .buttonStyle(.bordered)
                 Button("Create") { pairing.start() }
                     .buttonStyle(.borderedProminent)
+                    .disabled(!isPairingSupported)
+
             }
 
         case .waiting:
@@ -32,6 +63,15 @@ struct PairingStage: View {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .buttonStyle(.borderedProminent)
+            }
+
+        case .importing:
+            WizardPage("Pairing File", subtitle: "Connecting to the device to read its details.") {
+                ProgressView("Importing pairing file…")
+                    .frame(maxWidth: .infinity)
+                    .padding(24)
+            } buttons: {
+                EmptyView()
             }
 
         case .paired(let device):
