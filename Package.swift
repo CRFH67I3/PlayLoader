@@ -42,7 +42,7 @@ let package = Package(
         .package(url: "https://github.com/IntelRyzenYT/swift-rsd", from: "0.1.0"),
         .package(url: "https://github.com/weichsel/ZIPFoundation", exact: "0.9.20"),
         .package(url: "https://github.com/PlayLoader/PlayProxy", revision: "12db66bd3b79fc29fa6eaa98d62cda5b9244fdf0"),
-        .package(url: "https://github.com/PlayLoader/yupsette", revision: "60140fbc45766309f3c6fce3a4732de4f70ac3ca")
+        .package(url: "https://github.com/PlayLoader/yupsette", revision: "46a8fa6ce58e285f32fc9c4cea2f84e4b9c4f30e")
     ],
     targets: [
         .executableTarget(
