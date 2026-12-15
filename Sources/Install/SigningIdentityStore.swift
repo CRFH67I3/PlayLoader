@@ -21,7 +21,7 @@ struct SigningIdentity: Codable {
 }
 
 enum SigningIdentityStore {
-    private static let service = "com.alolaxd.PlayLoader.signing"
+    private static let service = "com.playloader.playloader.signing"
 
     static func load(teamID: String) -> SigningIdentity? {
         var query = baseQuery(teamID)

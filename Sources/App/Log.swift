@@ -1,3 +1,3 @@
 import os
 
-let launchLog = Logger(subsystem: "com.alolaxd.PlayLoader", category: "launch")
+let launchLog = Logger(subsystem: "com.playloader.playloader", category: "launch")
