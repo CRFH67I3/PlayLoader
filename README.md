@@ -5,6 +5,8 @@
 <h1 align="center">PlayLoader</h1>
 <p align="center">Install SideStore through a Swift Playgrounds app with NO computer!</p>
 
+<p align="center">https://discord.gg/FMWwRPtxpT</p>
+
 
 ## What is this?
 
