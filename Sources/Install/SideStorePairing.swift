@@ -36,7 +36,7 @@ enum SideStorePairing {
             path += path.isEmpty ? String(component) : "/" + component
             try? await documents.makeDirectory(at: path)
         }
-        let target = path.isEmpty ? fileName : "\(path)/\(fileName)"
+        let target = "\(path)/\(fileName)"
         let handle = try await documents.openFile(at: target, mode: .writeTruncate)
         try await handle.write(contents)
         try await handle.close()
