@@ -1,9 +1,9 @@
 import Foundation
 import Security
-import YupsetteCore
+import StosSign
+import StosSign_CodeSign
 
 enum ProvisioningError: LocalizedError {
-    case badPrivateKey
     case keychain(OSStatus)
     case certificateUnavailable
     case certificateLimit([String])
@@ -11,8 +11,6 @@ enum ProvisioningError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .badPrivateKey:
-            "The saved signing key couldn't be read."
         case .keychain(let status):
             "Couldn't save the signing certificate (\(status))."
         case .certificateUnavailable:
@@ -27,177 +25,233 @@ enum ProvisioningError: LocalizedError {
     }
 }
 
-/// Registers the device, prepares App IDs, app groups and profiles, then signs the app for this device.
-struct Provisioner: Sendable {
+struct Provisioner {
     typealias Status = @Sendable (Double, String) async -> Void
 
-    let developer: DeveloperServicesClient
-    let teamID: String
+    let team: Team
+    let session: AppleAPISession
     let device: PairedDeviceInfo
-    var identity: SigningIdentity?
+    let anisette: AnisettePool
+
+    static let machineName = "PlayLoader"
+    private static let appGroupsFeature = "APG3427HIY"
+
+    private var api: AppleAPI { .shared }
+    private var deviceType: DeviceType { device.model.hasPrefix("iPad") ? .iPad : .iPhone }
 
     private struct Plan {
         let url: URL
         let identifier: String
         let name: String
         let groups: [String]
+        let extensions: [URL]
     }
 
     func sign(app: URL, status: Status) async throws {
         await status(0.05, "Registering device")
-        _ = try await developer.ensureDevice(name: device.name, udid: device.udid, teamID: teamID)
+        try await registerDevice()
 
         await status(0.15, "Getting certificate")
         let identity = try await signingIdentity()
 
         await status(0.3, "Creating App IDs")
-        let plans = try prepareBundles(in: app)
-        let profiles = try await provision(plans, status: status)
+        let plan = try prepareBundles(in: app)
+        let profile = try await provision(plan, status: status)
 
         await status(0.85, "Signing")
-        let signer = try CodeSigner(certificate: identity.certificateDER, privateKey: identity.privateKey())
-        try await signer.signAppBundle(at: app, profiles: profiles)
+        try codesign(plan, profile: profile, identity: identity)
         await status(1, "Signed")
     }
 
-    // MARK: Certificate
+    private func refreshAnisette() async throws {
+        session.anisetteData = try await anisette.fetch()
+    }
 
-    static let machineName = "PlayLoader"
+    private func registerDevice() async throws {
+        try await refreshAnisette()
+        let list = try await request("ios/listDevices.action")
+        guard let devices = list["devices"] as? [[String: Any]] else { throw Self.failure(list) }
+        let udids = devices.compactMap { $0["deviceNumber"] as? String }
+        guard !udids.contains(where: { $0.caseInsensitiveCompare(device.udid) == .orderedSame }) else { return }
+
+        var parameters = ["deviceNumber": device.udid, "name": device.name]
+        if deviceType == .iPad {
+            parameters["DTDK_Platform"] = "ios"
+        }
+        let added = try await request("ios/addDevice.action", parameters)
+        guard added["device"] == nil, Self.resultCode(added) != 35 else { return }
+        throw Self.failure(added)
+    }
+
+    private func appGroups() async throws -> [AppGroup] {
+        let response = try await request("ios/listApplicationGroups.action")
+        guard let list = response["applicationGroupList"] as? [[String: Any]] else { throw Self.failure(response) }
+        return list.compactMap(Self.appGroup)
+    }
+
+    private func addAppGroup(name: String, identifier: String) async throws -> AppGroup {
+        let response = try await request("ios/addApplicationGroup.action", ["identifier": identifier, "name": name])
+        guard let dictionary = response["applicationGroup"] as? [String: Any],
+              let group = Self.appGroup(dictionary) else { throw Self.failure(response) }
+        return group
+    }
+
+    private func request(_ path: String, _ parameters: [String: String]? = nil) async throws -> [String: Any] {
+        try await api.sendRequestWithURL(requestURL: api.qhURL.appendingPathComponent(path), additionalParameters: parameters, session: session, team: team)
+    }
+
+    private static func appGroup(_ dictionary: [String: Any]) -> AppGroup? {
+        guard let id = dictionary["applicationGroup"] as? String,
+              let identifier = dictionary["identifier"] as? String else { return nil }
+        return AppGroup(name: dictionary["name"] as? String ?? identifier, identifier: id, groupIdentifier: identifier)
+    }
+
+    private static func resultCode(_ response: [String: Any]) -> Int {
+        (response["resultCode"] as? NSNumber)?.intValue ?? 0
+    }
+
+    private static func failure(_ response: [String: Any]) -> Error {
+        let code = resultCode(response)
+        guard code != 0 else { return AppleAPIError.badServerResponse }
+        let text = response["userString"] as? String ?? response["resultString"] as? String ?? ""
+        return AppleAPIError.customError(code: code, message: "\(text) (\(code))")
+    }
 
     private func signingIdentity() async throws -> SigningIdentity {
-        if let identity { return identity }
-        let certificates = try await developer.listDevelopmentCertificates(teamID: teamID)
-        if let stored = SigningIdentityStore.load(teamID: teamID),
-           certificates.contains(where: { $0.id == stored.certificateID }) {
+        try await refreshAnisette()
+        let certificates = try await api.fetchCertificatesForTeam(team: team, session: session)
+        if let stored = SigningIdentityStore.load(teamID: team.identifier),
+           certificates.contains(where: { $0.identifier == stored.certificateID }) {
             return stored
         }
 
-        // A PlayLoader certificate whose key isn't on this device can't sign anything; free its slot.
-        SigningIdentityStore.remove(teamID: teamID)
+        SigningIdentityStore.remove(teamID: team.identifier)
         for certificate in certificates where certificate.machineName == Self.machineName {
-            try await developer.revokeDevelopmentCertificate(certificate, teamID: teamID)
+            _ = try await api.revokeCertificate(certificate: certificate, team: team, session: session)
         }
 
-        let request: DevelopmentCertificateRequest
+        let request: Certificate
         do {
-            request = try await developer.submitDevelopmentCertificateRequest(teamID: teamID, machineName: Self.machineName)
-        } catch DeveloperCoreError.requestFailed(_, let message) where message.localizedCaseInsensitiveContains("current") {
+            request = try await api.addCertificateWithMachineName(machineName: Self.machineName, team: team, session: session)
+        } catch AppleAPIError.customError(let code, let message) where code == 7460 || message.localizedCaseInsensitiveContains("current") {
             let owners = certificates
                 .filter { $0.machineName != Self.machineName }
-                .map { $0.machineName ?? $0.name ?? $0.id }
+                .map { $0.machineName ?? $0.name }
             throw ProvisioningError.certificateLimit(owners)
         }
+        guard let privateKey = request.privateKey else { throw ProvisioningError.certificateUnavailable }
+
         for attempt in 0..<5 {
             if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
-            guard let issued = try? await developer.fetchDevelopmentCertificate(for: request),
-                  let der = issued.certificate.certificateDER else { continue }
-            let identity = SigningIdentity(
-                teamID: teamID,
-                certificateID: issued.certificate.id,
-                certificateDER: der,
-                privateKeyDER: issued.privateKeyDER
-            )
+            try await refreshAnisette()
+            guard let issued = try? await api.fetchCertificatesForTeam(team: team, session: session)
+                    .first(where: { Self.same($0, request) }),
+                  let identifier = issued.identifier,
+                  let der = issued.data else { continue }
+            let password = UUID().uuidString
+            let p12 = try PKCS12Writer.create(certificate: der, privateKey: privateKey, password: password)
+            let identity = SigningIdentity(teamID: team.identifier, certificateID: identifier, p12: p12, password: password)
             try SigningIdentityStore.save(identity)
             return identity
         }
         throw ProvisioningError.certificateUnavailable
     }
 
-    // MARK: Bundles
+    private static func same(_ lhs: Certificate, _ rhs: Certificate) -> Bool {
+        if let left = lhs.identifier, left == rhs.identifier { return true }
+        func serial(_ value: String) -> String { String(value.uppercased().drop { $0 == "0" }) }
+        return !lhs.serialNumber.isEmpty && serial(lhs.serialNumber) == serial(rhs.serialNumber)
+    }
 
-    private func prepareBundles(in app: URL) throws -> [Plan] {
-        let bundles = try CodeScanner.items(in: app).compactMap { item -> URL? in
-            guard case .bundle(let url, let kind) = item, kind.needsProfile else { return nil }
-            return url
-        }
+    private func prepareBundles(in app: URL) throws -> Plan {
         let root = app.standardizedFileURL
-        let rootInfo = try InfoPlist(bundle: root)
-        guard let rootOriginal = rootInfo.identifier else { throw CodeSignerError.invalidBundle(root.lastPathComponent) }
+        let extensions = (FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
+            .filter { $0.pathExtension.lowercased() == "appex" }
+            .map(\.standardizedFileURL)
+
+        var rootInfo = try InfoPlist(bundle: root)
+        guard let rootOriginal = rootInfo.identifier else { throw SigningError.invalidApp }
         let rootIdentifier = teamScoped(rootOriginal)
+        var groups: [String] = []
 
-        return try bundles.map { url in
+        for url in extensions + [root] {
+            let entitlements = Application(fileURL: url)?.entitlements ?? [:]
+            for group in (entitlements["com.apple.security.application-groups"] as? [String] ?? []).map(teamScoped) where !groups.contains(group) {
+                groups.append(group)
+            }
+        }
+
+        for url in extensions {
             var info = try InfoPlist(bundle: url)
-            guard let original = info.identifier else { throw CodeSignerError.invalidBundle(url.lastPathComponent) }
-            let identifier: String
-            if url == root {
-                identifier = rootIdentifier
-            } else if original.hasPrefix(rootOriginal + ".") {
-                identifier = rootIdentifier + original.dropFirst(rootOriginal.count)
-            } else {
-                identifier = teamScoped(original)
-            }
-
-            let originalGroups = (try CodeSigner.entitlements(of: url)?["com.apple.security.application-groups"] as? [String]) ?? []
-            let groups = originalGroups.map(teamScoped)
-
-            info.values["CFBundleIdentifier"] = identifier
-            if url == root {
-                info.values["ALTDeviceID"] = device.udid
-            }
+            guard let original = info.identifier else { throw SigningError.invalidApp }
+            info.values["CFBundleIdentifier"] = original.hasPrefix(rootOriginal + ".")
+                ? rootIdentifier + original.dropFirst(rootOriginal.count)
+                : rootIdentifier + "." + (original.split(separator: ".").last.map(String.init) ?? url.deletingPathExtension().lastPathComponent)
             if !groups.isEmpty {
                 info.values["ALTAppGroups"] = groups
             }
             try info.save()
-
-            let name = info.values["CFBundleDisplayName"] as? String ?? info.values["CFBundleName"] as? String ?? url.deletingPathExtension().lastPathComponent
-            return Plan(url: url, identifier: identifier, name: name, groups: groups)
         }
+
+        rootInfo.values["CFBundleIdentifier"] = rootIdentifier
+        rootInfo.values["ALTDeviceID"] = device.udid
+        if !groups.isEmpty {
+            rootInfo.values["ALTAppGroups"] = groups
+        }
+        try rootInfo.save()
+
+        let name = rootInfo.values["CFBundleDisplayName"] as? String ?? rootInfo.values["CFBundleName"] as? String ?? root.deletingPathExtension().lastPathComponent
+        return Plan(url: root, identifier: rootIdentifier, name: name, groups: groups, extensions: extensions)
     }
 
     private func teamScoped(_ identifier: String) -> String {
-        identifier.hasSuffix("." + teamID) ? identifier : identifier + "." + teamID
+        identifier.hasSuffix("." + team.identifier) ? identifier : identifier + "." + team.identifier
     }
 
-    // MARK: Developer portal
-
-    private func provision(_ plans: [Plan], status: Status) async throws -> [String: Data] {
-        var appIDs = try await developer.listAppIDs(teamID: teamID)
-        var groups: [DeveloperAppGroup]?
-        var profiles: [String: Data] = [:]
-
-        for (index, plan) in plans.enumerated() {
-            var appID: DeveloperAppID
-            if let existing = appIDs.first(where: { $0.bundleIdentifier == plan.identifier }) {
-                appID = existing
-            } else {
-                appID = try await developer.addAppID(bundleIdentifier: plan.identifier, name: plan.name, teamID: teamID)
-                appIDs.append(appID)
-            }
-
-            if !plan.groups.isEmpty {
-                if !appID.appGroupsEnabled {
-                    appID = try await developer.updateAppID(
-                        appID,
-                        features: [DeveloperFeature.appGroups: .boolean(true)],
-                        teamID: teamID
-                    )
-                }
-                var known: [DeveloperAppGroup]
-                if let groups {
-                    known = groups
-                } else {
-                    known = try await developer.listAppGroups(teamID: teamID)
-                }
-                var assigned: [DeveloperAppGroup] = []
-                for identifier in plan.groups {
-                    if let group = known.first(where: { $0.identifier == identifier }) {
-                        assigned.append(group)
-                    } else {
-                        let name = identifier.replacingOccurrences(of: ".", with: " ")
-                        let group = try await developer.addAppGroup(identifier: identifier, name: name, teamID: teamID)
-                        known.append(group)
-                        assigned.append(group)
-                    }
-                }
-                groups = known
-                try await developer.assignAppGroups(assigned, to: appID, teamID: teamID)
-            }
-
-            await status(0.4 + 0.4 * Double(index + 1) / Double(plans.count), "Downloading profiles")
-            let profile = try await developer.downloadProvisioningProfile(appID: appID, teamID: teamID)
-            profiles[plan.identifier] = profile.encodedProfile
+    private func provision(_ plan: Plan, status: Status) async throws -> Data {
+        try await refreshAnisette()
+        let appID: AppID
+        if let existing = try await api.fetchAppIDsForTeam(team: team, session: session).first(where: { $0.bundleIdentifier == plan.identifier }) {
+            appID = existing
+        } else {
+            appID = try await api.addAppID(name: plan.name, bundleIdentifier: plan.identifier, team: team, session: session)
         }
-        return profiles
+
+        if !plan.groups.isEmpty {
+            if appID.features[Self.appGroupsFeature] == nil {
+                try await api.updateAppID(appID, capabilities: ["APP_GROUPS"], team: team, session: session)
+            }
+            var known = try await appGroups()
+            var assigned: [AppGroup] = []
+            for identifier in plan.groups {
+                if let group = known.first(where: { $0.groupIdentifier == identifier }) {
+                    assigned.append(group)
+                } else {
+                    let group = try await addAppGroup(name: identifier.replacingOccurrences(of: ".", with: " "), identifier: identifier)
+                    known.append(group)
+                    assigned.append(group)
+                }
+            }
+            _ = try await api.assignAppID(appID, toGroups: assigned, team: team, session: session)
+        }
+
+        await status(0.6, "Downloading profiles")
+        return try await api.fetchProvisioningProfileForAppID(appID: appID, deviceType: deviceType, team: team, session: session).data
+    }
+
+    private func codesign(_ plan: Plan, profile data: Data, identity: SigningIdentity) throws {
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+
+        let p12 = work.appendingPathComponent("identity.p12")
+        try identity.p12.write(to: p12)
+        let profile = work.appendingPathComponent("embedded.mobileprovision")
+        try data.write(to: profile)
+        for url in plan.extensions {
+            try data.write(to: url.appendingPathComponent("embedded.mobileprovision"), options: .atomic)
+        }
+        try NativeCodeSigner.sign(bundle: plan.url, p12: p12, password: identity.password, profile: profile)
     }
 }
 
@@ -211,7 +265,7 @@ private struct InfoPlist {
         var format = PropertyListSerialization.PropertyListFormat.binary
         let data = try Data(contentsOf: url)
         guard let values = try PropertyListSerialization.propertyList(from: data, format: &format) as? [String: Any] else {
-            throw CodeSignerError.invalidBundle(bundle.lastPathComponent)
+            throw SigningError.invalidApp
         }
         self.values = values
         self.format = format

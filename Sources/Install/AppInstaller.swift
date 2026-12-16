@@ -114,15 +114,17 @@ enum AppInstaller {
         return plist["CFBundleIdentifier"] as? String
     }
 
-    /// True when the app already carries a signature and a profile that includes this device.
     private static func isSigned(_ app: URL, for udid: String?) -> Bool {
         guard let udid,
               FileManager.default.fileExists(atPath: app.appendingPathComponent("_CodeSignature").path),
               let data = try? Data(contentsOf: app.appendingPathComponent("embedded.mobileprovision")),
-              let profile = try? ProvisioningProfile(data: data) else {
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(from: data[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
+              let devices = plist["ProvisionedDevices"] as? [String] else {
             return false
         }
-        return profile.devices.contains { $0.caseInsensitiveCompare(udid) == .orderedSame }
+        return devices.contains { $0.caseInsensitiveCompare(udid) == .orderedSame }
     }
 
     private static func findApp(in workspace: URL) throws -> URL {

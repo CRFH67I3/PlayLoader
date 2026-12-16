@@ -1,12 +1,17 @@
 import Foundation
-import YupsetteCore
+import Security
+import StosSign
+
+enum AccountError: Error {
+    case sessionExpired
+}
 
 @MainActor
 final class AccountController: ObservableObject {
     enum Phase: Equatable {
         case signedOut
         case working
-        case needsCode(AuthChallenge)
+        case needsCode
         case signedIn(appleID: String, team: String?)
     }
 
@@ -18,20 +23,12 @@ final class AccountController: ObservableObject {
     @Published private(set) var cooldownUntil: Date?
 
     private let pool = AnisettePool()
-    private let anisette: CachedAnisetteProvider
-    private let sessionStore = KeychainAppleSessionStore()
-    private var auth: FortivaAppleAuthService?
+    private var codeReply: ((String?) -> Void)?
     private var restored = false
-
-    private enum Keys {
-        static let userID = "anisetteUserID"
-        static let deviceID = "anisetteDeviceID"
-    }
 
     static let cooldown: TimeInterval = 120
 
     init() {
-        anisette = CachedAnisetteProvider(provider: pool)
         anisetteServer = AnisettePool.builtIn[0]
     }
 
@@ -65,9 +62,8 @@ final class AccountController: ObservableObject {
         restored = true
         Task {
             await syncAnisette()
-            if let session = try? await sessionStore.load(), !session.isExpired {
-                phase = .signedIn(appleID: session.appleID, team: session.teamName)
-                await loadTeam()
+            if let saved = SessionStore.load() {
+                phase = .signedIn(appleID: saved.appleID, team: saved.teamName)
             }
         }
     }
@@ -78,15 +74,26 @@ final class AccountController: ObservableObject {
         phase = .working
         Task {
             do {
-                let auth = makeAuthService()
-                self.auth = auth
-                switch try await auth.signIn(AppleIDCredentials(appleID: appleID, password: password)) {
-                case .authenticated:
-                    await finishSignIn(appleID: appleID)
-                case .challenge(let challenge):
-                    phase = .needsCode(challenge)
+                let anisette = try await pool.fetch()
+                let (account, session) = try await Authentication.authenticate(
+                    appleID: appleID,
+                    password: password,
+                    anisetteData: anisette,
+                    verificationHandler: { [weak self] reply in
+                        await self?.askForCode(reply)
+                    }
+                )
+                var saved = SavedSession(appleID: appleID, dsid: session.dsid, authToken: session.authToken, account: account)
+                SessionStore.save(saved)
+                phase = .signedIn(appleID: appleID, team: nil)
+                if let team = try? await AppleAPI.shared.fetchTeamsForAccount(account: account, session: session).first {
+                    saved.teamID = team.identifier
+                    saved.teamName = team.name
+                    SessionStore.save(saved)
+                    phase = .signedIn(appleID: appleID, team: team.name)
                 }
             } catch {
+                codeReply = nil
                 handle(error)
                 phase = .signedOut
             }
@@ -94,147 +101,122 @@ final class AccountController: ObservableObject {
         }
     }
 
-    func submit(code: String, for challenge: AuthChallenge) {
+    private func askForCode(_ reply: @escaping (String?) -> Void) {
+        codeReply = reply
+        phase = .needsCode
+    }
+
+    func submit(code: String) {
+        guard let reply = codeReply else { return }
+        codeReply = nil
         error = nil
         phase = .working
-        Task {
-            do {
-                guard let auth else { throw AuthCoreError.invalidToken }
-                let session = try await auth.completeTwoFactor(challengeID: challenge.id, code: code)
-                await finishSignIn(appleID: session.appleID)
-            } catch {
-                self.error = Self.describe(error)
-                phase = .needsCode(challenge)
-            }
-        }
-    }
-
-    func sendSMS(for challenge: AuthChallenge) {
-        error = nil
-        Task {
-            do {
-                guard let auth else { return }
-                phase = .needsCode(try await auth.switchTwoFactorToSMS(challengeID: challenge.id))
-            } catch {
-                self.error = Self.describe(error)
-            }
-        }
-    }
-
-    func resendCode(for challenge: AuthChallenge) {
-        error = nil
-        Task {
-            do {
-                guard let auth else { return }
-                try await auth.resendTwoFactorCode(challengeID: challenge.id)
-            } catch {
-                self.error = Self.describe(error)
-            }
-        }
+        reply(code)
     }
 
     func signOut() {
-        Task {
-            try? await auth?.signOut()
-            try? await sessionStore.clear()
-            auth = nil
-            error = nil
-            phase = .signedOut
-        }
+        codeReply?(nil)
+        codeReply = nil
+        SessionStore.clear()
+        error = nil
+        phase = .signedOut
     }
 
-    /// Apple stopped accepting the saved session, so drop it and ask for a new sign-in.
     func sessionExpired() {
-        Task { try? await sessionStore.clear() }
-        auth = nil
+        SessionStore.clear()
         phase = .signedOut
         error = "Your sign-in expired. Sign in again."
     }
 
-    private func finishSignIn(appleID: String) async {
-        phase = .signedIn(appleID: appleID, team: nil)
-        await loadTeam()
-    }
-
-    private func loadTeam() async {
-        guard var session = try? await sessionStore.load() else { return }
-        let client = DeveloperServicesClient(session: session, anisetteProvider: anisette)
-        guard let team = try? await client.listTeams().first else { return }
-        session.teamID = team.id
-        session.teamName = team.name
-        try? await sessionStore.save(session)
-        if case .signedIn(let appleID, _) = phase {
-            phase = .signedIn(appleID: appleID, team: team.name)
-        }
-    }
-
-    /// A provisioner for the signed-in team, or nil when nobody is signed in.
     func provisioner() async throws -> Provisioner? {
-        guard isSignedIn, var session = try await sessionStore.load(), !session.isExpired else { return nil }
+        guard isSignedIn, var saved = SessionStore.load() else { return nil }
         guard let device = PairingStore.deviceInfo else { throw ProvisioningError.notPaired }
-        let client = DeveloperServicesClient(session: session, anisetteProvider: anisette)
-        if session.teamID == nil, let team = try await client.listTeams().first {
-            session.teamID = team.id
-            session.teamName = team.name
-            try? await sessionStore.save(session)
+        let session = AppleAPISession(dsid: saved.dsid, authToken: saved.authToken, anisetteData: try await pool.fetch())
+        let teams: [Team]
+        do {
+            teams = try await AppleAPI.shared.fetchTeamsForAccount(account: saved.account, session: session)
+        } catch AppleAPIError.customError(let code, _) where Self.expiredCodes.contains(code) {
+            throw AccountError.sessionExpired
         }
-        guard let teamID = session.teamID else { throw DeveloperCoreError.missingTeam }
-        return Provisioner(developer: client, teamID: teamID, device: device)
+        guard let team = teams.first(where: { $0.identifier == saved.teamID }) ?? teams.first else { throw AppleAPIError.noTeams }
+        if saved.teamID != team.identifier {
+            saved.teamID = team.identifier
+            saved.teamName = team.name
+            SessionStore.save(saved)
+        }
+        return Provisioner(team: team, session: session, device: device, anisette: pool)
     }
+
+    private static let expiredCodes: Set<Int> = [-20101, -22406, -22407, 1100]
 
     private func handle(_ error: Error) {
         self.error = Self.describe(error)
-        if case SrpAuthenticationError.serverRejected(let code, _) = error, code != -22406 {
+        switch error {
+        case AppleAPIError.accountLocked:
             cooldownUntil = Date.now.addingTimeInterval(Self.cooldown)
+        case AppleAPIError.customError(let code, _) where code != 0:
+            cooldownUntil = Date.now.addingTimeInterval(Self.cooldown)
+        default:
+            break
         }
-    }
-
-    private func makeAuthService() -> FortivaAppleAuthService {
-        let userID = Self.storedIdentifier(Keys.userID)
-        let deviceID = Self.storedIdentifier(Keys.deviceID)
-        return FortivaAppleAuthService(
-            gsa: GSATransport(anisetteProvider: anisette, userID: userID, deviceID: deviceID),
-            twoFactor: TwoFactorTransport(anisetteProvider: anisette),
-            anisetteProvider: anisette,
-            sessionStore: sessionStore,
-            userID: userID,
-            deviceID: deviceID
-        )
     }
 
     nonisolated static func describe(_ error: Error) -> String {
         switch error {
-        case SrpAuthenticationError.serverRejected(let code, let message):
-            if code == -22406 { return "Your Apple ID or password is incorrect." }
-            let text = message.flatMap { $0.isEmpty ? nil : $0 } ?? "Apple rejected the sign-in."
+        case AppleAPIError.incorrectCredentials:
+            return "Your Apple ID or password is incorrect."
+        case AppleAPIError.customError(let code, let message):
+            let text = message.isEmpty ? "Apple rejected the sign-in." : message
             return "\(text) (\(code))"
-        case SrpAuthenticationError.appTokenRejected(let code):
-            return "Apple didn't issue an Xcode token for this account. (\(code))"
+        case AppleAPIError.incorrectVerificationCode:
+            return "That code didn't work. Check it and try again."
         case let error as AnisettePoolError:
             return error.localizedDescription
-        case let error as AnisetteV3Error:
-            return "Anisette failed: \(error)."
-        case TwoFactorTransportError.httpStatus(let status):
-            return "Apple didn't send a code. (HTTP \(status))"
-        case TwoFactorTransportError.noTrustedPhone:
-            return "This Apple ID has no trusted phone number for text messages."
-        case AuthCoreError.challengeRejected:
-            return "That code didn't work. Check it and try again."
-        case AuthCoreError.anisetteUnavailable:
-            return AnisettePoolError.allServersFailed.localizedDescription
         case let error as URLError where error.code == .notConnectedToInternet:
             return "You're offline. Connect to the internet and try again."
         default:
             return error.localizedDescription
         }
     }
+}
 
-    private static func storedIdentifier(_ key: String) -> String {
-        if let value = UserDefaults.standard.string(forKey: key) {
-            return value
+struct SavedSession: Codable {
+    var appleID: String
+    var dsid: String
+    var authToken: String
+    var account: Account
+    var teamID: String?
+    var teamName: String?
+}
+
+enum SessionStore {
+    private static let query: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrService: "com.playloader.playloader.session",
+        kSecAttrAccount: "apple"
+    ]
+
+    static func load() -> SavedSession? {
+        var search = query
+        search[kSecReturnData] = true
+        search[kSecMatchLimit] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
+            return nil
         }
-        let value = UUID().uuidString.uppercased()
-        UserDefaults.standard.set(value, forKey: key)
-        return value
+        return try? JSONDecoder().decode(SavedSession.self, from: data)
+    }
+
+    static func save(_ session: SavedSession) {
+        guard let data = try? JSONEncoder().encode(session) else { return }
+        SecItemDelete(query as CFDictionary)
+        var item = query
+        item[kSecValueData] = data
+        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    static func clear() {
+        SecItemDelete(query as CFDictionary)
     }
 }
