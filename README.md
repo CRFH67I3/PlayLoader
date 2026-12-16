@@ -5,7 +5,13 @@
 <h1 align="center">PlayLoader</h1>
 <p align="center">Install SideStore through a Swift Playgrounds app with NO computer!</p>
 
-<p align="center">https://discord.gg/aw22kGBmmC</p>
+<div align="center">
+  <a href="https://discord.gg/aw22kGBmmC/">
+    <img src="https://img.shields.io/discord/1580066012450000948?style=for-the-badge&logo=discord&color=5865F2"/>
+  </a>
+</div>
+
+
 
 
 ## What is this?
