@@ -1,5 +1,4 @@
 import SwiftUI
-import YupsetteCore
 
 struct AccountStage: View {
     @ObservedObject var account: AccountController
@@ -10,8 +9,8 @@ struct AccountStage: View {
             switch account.phase {
             case .signedOut, .working:
                 LoginView(account: account)
-            case .needsCode(let challenge):
-                CodeView(account: account, challenge: challenge)
+            case .needsCode:
+                CodeView(account: account)
             case .signedIn(let appleID, let team):
                 SignedInView(account: account, appleID: appleID, team: team, next: next)
             }
@@ -114,15 +113,13 @@ private struct LoginView: View {
 
 private struct CodeView: View {
     @ObservedObject var account: AccountController
-    let challenge: AuthChallenge
     @State private var code = ""
     @FocusState private var focused: Bool
 
     private var working: Bool { account.phase == .working }
 
     var body: some View {
-        WizardPage("Verification Code", subtitle: challenge.maskedDestination.map { "Enter the code sent to \($0)." }
-                   ?? "Enter the code shown on your other Apple devices.") {
+        WizardPage("Verification Code", subtitle: "Enter the code shown on your other Apple devices.") {
             ZStack {
                 TextField("", text: $code)
                     .keyboardType(.numberPad)
@@ -161,15 +158,6 @@ private struct CodeView: View {
             if let error = account.error {
                 ErrorText(text: error)
             }
-
-            HStack(spacing: 12) {
-                Button("Resend Code") { account.resendCode(for: challenge) }
-                if challenge.method == .trustedDevice {
-                    Button("Text Me Instead") { account.sendSMS(for: challenge) }
-                }
-            }
-            .buttonStyle(.bordered)
-            .disabled(working)
         } buttons: {
             Button {
                 submit()
@@ -184,7 +172,7 @@ private struct CodeView: View {
     private func submit() {
         guard code.count == 6, !working else { return }
         focused = false
-        account.submit(code: code, for: challenge)
+        account.submit(code: code)
         code = ""
     }
 }

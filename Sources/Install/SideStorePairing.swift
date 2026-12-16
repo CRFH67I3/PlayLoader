@@ -6,13 +6,10 @@ import RSDServices
 let installLog = Logger(subsystem: "com.playloader.playloader", category: "install")
 
 enum SideStorePairing {
-    // SideStore migrates this legacy name on launch and switches itself to RPPairing.
     static let fileName = "ALTPairingFile.mobiledevicepairing"
 
-    /// The folder inside the app's Documents where SideStore keeps its own Documents, or nil for other apps.
     static func documentsFolder(for app: URL) -> String? {
         let fileManager = FileManager.default
-        // LiveContainer runs its built-in SideStore with Documents/SideStore as its home folder.
         if fileManager.fileExists(atPath: app.appendingPathComponent("Frameworks/SideStoreApp.framework").path) {
             return "SideStore/Documents"
         }

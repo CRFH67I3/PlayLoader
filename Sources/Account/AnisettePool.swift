@@ -1,9 +1,12 @@
 import Foundation
-import YupsetteCore
+import Security
+import StosSign
+import StosSign_Anisette
 
 enum AnisettePoolError: LocalizedError {
     case allServersFailed
     case serverFailed(String)
+    case timedOut
 
     var errorDescription: String? {
         switch self {
@@ -11,13 +14,13 @@ enum AnisettePoolError: LocalizedError {
             "None of the anisette servers answered. Check your internet connection and try again."
         case .serverFailed(let host):
             "The anisette server \(host) isn't working right now. Pick another server or use Automatic."
+        case .timedOut:
+            nil
         }
     }
 }
 
-/// Anisette v3 from SideStore's servers. One provisioned identity is shared by
-/// every server, so switching servers doesn't change how Apple sees this device.
-actor AnisettePool: AnisetteProvider {
+actor AnisettePool {
     static let builtIn = [
         "https://ani.sidestore.io",
         "https://ani.sidestore.app",
@@ -46,9 +49,6 @@ actor AnisettePool: AnisetteProvider {
     private(set) var selected: String?
     private(set) var current: String
     private var refreshedList = false
-    private var providers: [String: RemoteAnisetteV3Provider] = [:]
-    private let stateStore: any AnisetteV3StateStore
-    private let networking: URLSessionAnisetteV3Networking
     private let listSession: URLSession
     private let defaults: UserDefaults
     private let listSource: URL?
@@ -56,7 +56,6 @@ actor AnisettePool: AnisetteProvider {
 
     init(
         servers: [String] = AnisettePool.builtIn,
-        stateStore: any AnisetteV3StateStore = KeychainAnisetteV3StateStore(),
         listSource: URL? = AnisettePool.listURL,
         defaults: UserDefaults = .standard,
         timeout: TimeInterval = 15
@@ -64,8 +63,6 @@ actor AnisettePool: AnisetteProvider {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
         listSession = URLSession(configuration: configuration)
-        networking = URLSessionAnisetteV3Networking(session: URLSession(configuration: configuration))
-        self.stateStore = stateStore
         self.listSource = listSource
         self.defaults = defaults
         self.timeout = timeout
@@ -77,10 +74,10 @@ actor AnisettePool: AnisetteProvider {
         current = selected ?? defaults.string(forKey: Self.currentKey).flatMap { all.contains($0) ? $0 : nil } ?? all[0]
     }
 
-    func fetch(forceRefresh: Bool) async throws -> AnisetteHeaders {
+    func fetch() async throws -> AnisetteData {
         if let selected {
             do {
-                return try await provider(for: selected).fetch(forceRefresh: forceRefresh)
+                return try await fetch(from: selected)
             } catch {
                 throw AnisettePoolError.serverFailed(URL(string: selected)?.host ?? selected)
             }
@@ -90,15 +87,14 @@ actor AnisettePool: AnisetteProvider {
         let start = servers.firstIndex(of: current) ?? 0
         for offset in 0..<servers.count {
             let server = servers[(start + offset) % servers.count]
-            guard let headers = try? await provider(for: server).fetch(forceRefresh: forceRefresh) else { continue }
+            guard let data = try? await fetch(from: server) else { continue }
             current = server
             defaults.set(server, forKey: Self.currentKey)
-            return headers
+            return data
         }
         throw AnisettePoolError.allServersFailed
     }
 
-    /// Pass nil for automatic, which moves to the next server when one fails.
     func select(_ server: String?) {
         selected = server
         defaults.set(server, forKey: Self.selectedKey)
@@ -117,12 +113,17 @@ actor AnisettePool: AnisetteProvider {
         }
     }
 
-    private func provider(for server: String) throws -> RemoteAnisetteV3Provider {
-        if let provider = providers[server] { return provider }
+    private func fetch(from server: String) async throws -> AnisetteData {
         guard let url = URL(string: server) else { throw AnisettePoolError.serverFailed(server) }
-        let provider = try RemoteAnisetteV3Provider(server: url, stateStore: stateStore, networking: networking, timeout: timeout)
-        providers[server] = provider
-        return provider
+        let stored = AnisetteIdentityStore.load()
+        let response = try await withTimeout(timeout) {
+            try await AnisetteManager().getAnisetteData(anisetteURL: url, identifier: stored?.identifier, adiPb: stored?.adiPb)
+        }
+        if let identifier = response.localIdentifier, let adiPb = response.adiPb,
+           stored?.identifier != identifier || stored?.adiPb != adiPb {
+            AnisetteIdentityStore.save(AnisetteIdentity(identifier: identifier, adiPb: adiPb))
+        }
+        return response.anisette
     }
 
     static func parseList(_ data: Data) -> [String] {
@@ -137,5 +138,69 @@ actor AnisettePool: AnisetteProvider {
             }
             return address.hasSuffix("/") ? String(address.dropLast()) : address
         }
+    }
+}
+
+private func withTimeout<T>(_ seconds: TimeInterval, _ operation: @escaping () async throws -> T) async throws -> T {
+    let gate = Gate()
+    return try await withCheckedThrowingContinuation { continuation in
+        Task {
+            do {
+                let value = try await operation()
+                if gate.open() { continuation.resume(returning: value) }
+            } catch {
+                if gate.open() { continuation.resume(throwing: error) }
+            }
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if gate.open() { continuation.resume(throwing: AnisettePoolError.timedOut) }
+        }
+    }
+}
+
+private final class Gate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+
+    func open() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if opened { return false }
+        opened = true
+        return true
+    }
+}
+
+private struct AnisetteIdentity: Codable {
+    var identifier: String
+    var adiPb: String
+}
+
+private enum AnisetteIdentityStore {
+    private static let query: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrService: "com.playloader.playloader.anisette",
+        kSecAttrAccount: "identity"
+    ]
+
+    static func load() -> AnisetteIdentity? {
+        var search = query
+        search[kSecReturnData] = true
+        search[kSecMatchLimit] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
+            return nil
+        }
+        return try? JSONDecoder().decode(AnisetteIdentity.self, from: data)
+    }
+
+    static func save(_ identity: AnisetteIdentity) {
+        guard let data = try? JSONEncoder().encode(identity) else { return }
+        SecItemDelete(query as CFDictionary)
+        var item = query
+        item[kSecValueData] = data
+        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(item as CFDictionary, nil)
     }
 }

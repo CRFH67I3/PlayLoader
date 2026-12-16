@@ -4,20 +4,8 @@ import Security
 struct SigningIdentity: Codable {
     var teamID: String
     var certificateID: String
-    var certificateDER: Data
-    var privateKeyDER: Data
-
-    func privateKey() throws -> SecKey {
-        var error: Unmanaged<CFError>?
-        let attributes: [CFString: Any] = [
-            kSecAttrKeyType: kSecAttrKeyTypeRSA,
-            kSecAttrKeyClass: kSecAttrKeyClassPrivate
-        ]
-        guard let key = SecKeyCreateWithData(privateKeyDER as CFData, attributes as CFDictionary, &error) else {
-            throw error?.takeRetainedValue() ?? ProvisioningError.badPrivateKey
-        }
-        return key
-    }
+    var p12: Data
+    var password: String
 }
 
 enum SigningIdentityStore {

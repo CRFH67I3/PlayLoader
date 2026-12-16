@@ -1,5 +1,4 @@
 import Foundation
-import YupsetteCore
 
 enum InstallSource: Equatable {
     case nightly(NightlySource)
@@ -79,7 +78,7 @@ final class InstallController: ObservableObject {
                 phase = .idle
             } catch let error as URLError where error.code == .cancelled {
                 phase = .idle
-            } catch DeveloperCoreError.sessionExpired {
+            } catch AccountError.sessionExpired {
                 account.sessionExpired()
                 phase = .failed("Your Apple ID sign-in has expired. Go back to step 4 and sign in again.")
             } catch {
