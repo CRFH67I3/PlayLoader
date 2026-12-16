@@ -6,7 +6,7 @@
 <p align="center">Install SideStore through a Swift Playgrounds app with NO computer!</p>
 
 <div align="center">
-  <a href="https://discord.gg/aw22kGBmmC/">
+  <a href="https://discord.gg/aw22kGBmmC">
     <img src="https://img.shields.io/discord/1580066012450000948?style=for-the-badge&logo=discord&color=5865F2"/>
   </a>
 </div>
