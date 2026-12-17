@@ -44,6 +44,7 @@ struct AdvancedView: View {
                     HStack {
                         Text("Logs")
                         Spacer()
+                        ShareLink("Share", item: Log.fileURL)
                         Button("Copy") { UIPasteboard.general.string = log.text }
                             .disabled(log.entries.isEmpty)
                         Button("Clear") { log.clear() }
