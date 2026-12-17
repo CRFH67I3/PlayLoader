@@ -63,6 +63,7 @@ final class AccountController: ObservableObject {
         Task {
             await syncAnisette()
             if let saved = SessionStore.load() {
+                Log.add("restored saved sign-in", .account)
                 phase = .signedIn(appleID: saved.appleID, team: saved.teamName)
             }
         }
@@ -72,9 +73,11 @@ final class AccountController: ObservableObject {
         if let cooldownUntil, cooldownUntil > .now { return }
         error = nil
         phase = .working
+        Log.add("sign in started", .account)
         Task {
             do {
                 let anisette = try await pool.fetch()
+                Log.add("authenticating with apple", .account)
                 let (account, session) = try await Authentication.authenticate(
                     appleID: appleID,
                     password: password,
@@ -85,14 +88,18 @@ final class AccountController: ObservableObject {
                 )
                 var saved = SavedSession(appleID: appleID, dsid: session.dsid, authToken: session.authToken, account: account)
                 SessionStore.save(saved)
+                Log.add("signed in, session saved", .account)
                 phase = .signedIn(appleID: appleID, team: nil)
+                Log.add("fetching teams", .account)
                 if let team = try? await AppleAPI.shared.fetchTeamsForAccount(account: account, session: session).first {
+                    Log.add("team found, type \(team.type)", .account)
                     saved.teamID = team.identifier
                     saved.teamName = team.name
                     SessionStore.save(saved)
                     phase = .signedIn(appleID: appleID, team: team.name)
                 }
             } catch {
+                Log.add("sign in failed: \(Log.describe(error))", .account)
                 codeReply = nil
                 handle(error)
                 phase = .signedOut
@@ -102,12 +109,14 @@ final class AccountController: ObservableObject {
     }
 
     private func askForCode(_ reply: @escaping (String?) -> Void) {
+        Log.add("apple asked for a verification code", .account)
         codeReply = reply
         phase = .needsCode
     }
 
     func submit(code: String) {
         guard let reply = codeReply else { return }
+        Log.add("verification code submitted", .account)
         codeReply = nil
         error = nil
         phase = .working
@@ -115,6 +124,7 @@ final class AccountController: ObservableObject {
     }
 
     func signOut() {
+        Log.add("signed out", .account)
         codeReply?(nil)
         codeReply = nil
         SessionStore.clear()
@@ -123,21 +133,34 @@ final class AccountController: ObservableObject {
     }
 
     func sessionExpired() {
+        Log.add("session expired, cleared saved sign-in", .account)
         SessionStore.clear()
         phase = .signedOut
         error = "Your sign-in expired. Sign in again."
     }
 
     func provisioner() async throws -> Provisioner? {
-        guard isSignedIn, var saved = SessionStore.load() else { return nil }
-        guard let device = PairingStore.deviceInfo else { throw ProvisioningError.notPaired }
+        guard isSignedIn, var saved = SessionStore.load() else {
+            Log.add("not signed in, skipping signing", .account)
+            return nil
+        }
+        guard let device = PairingStore.deviceInfo else {
+            Log.add("no paired device info", .account)
+            throw ProvisioningError.notPaired
+        }
         let session = AppleAPISession(dsid: saved.dsid, authToken: saved.authToken, anisetteData: try await pool.fetch())
         let teams: [Team]
         do {
+            Log.add("fetching teams for signing", .account)
             teams = try await AppleAPI.shared.fetchTeamsForAccount(account: saved.account, session: session)
         } catch AppleAPIError.customError(let code, _) where Self.expiredCodes.contains(code) {
+            Log.add("session expired (\(code))", .account)
             throw AccountError.sessionExpired
+        } catch {
+            Log.add("team fetch failed: \(Log.describe(error))", .account)
+            throw error
         }
+        Log.add("\(teams.count) team\(teams.count == 1 ? "" : "s") found", .account)
         guard let team = teams.first(where: { $0.identifier == saved.teamID }) ?? teams.first else { throw AppleAPIError.noTeams }
         if saved.teamID != team.identifier {
             saved.teamID = team.identifier

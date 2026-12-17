@@ -79,6 +79,7 @@ actor AnisettePool {
             do {
                 return try await fetch(from: selected)
             } catch {
+                Log.add("selected anisette server failed", .account)
                 throw AnisettePoolError.serverFailed(URL(string: selected)?.host ?? selected)
             }
         }
@@ -87,11 +88,15 @@ actor AnisettePool {
         let start = servers.firstIndex(of: current) ?? 0
         for offset in 0..<servers.count {
             let server = servers[(start + offset) % servers.count]
-            guard let data = try? await fetch(from: server) else { continue }
+            guard let data = try? await fetch(from: server) else {
+                Log.add("trying the next anisette server", .account)
+                continue
+            }
             current = server
             defaults.set(server, forKey: Self.currentKey)
             return data
         }
+        Log.add("every anisette server failed", .account)
         throw AnisettePoolError.allServersFailed
     }
 
@@ -107,22 +112,36 @@ actor AnisettePool {
     func refreshList() async {
         guard !refreshedList else { return }
         refreshedList = true
-        guard let listSource, let (data, _) = try? await listSession.data(from: listSource) else { return }
-        for server in Self.parseList(data) where !servers.contains(server) {
+        guard let listSource, let (data, _) = try? await listSession.data(from: listSource) else {
+            Log.add("anisette server list unavailable, using built-in list", .account)
+            return
+        }
+        let listed = Self.parseList(data)
+        for server in listed where !servers.contains(server) {
             servers.append(server)
         }
+        Log.add("anisette server list loaded, \(listed.count) listed, \(servers.count) total", .account)
     }
 
     private func fetch(from server: String) async throws -> AnisetteData {
         guard let url = URL(string: server) else { throw AnisettePoolError.serverFailed(server) }
         let stored = AnisetteIdentityStore.load()
-        let response = try await withTimeout(timeout) {
-            try await AnisetteManager().getAnisetteData(anisetteURL: url, identifier: stored?.identifier, adiPb: stored?.adiPb)
+        Log.add("anisette from \(url.host ?? server), identity \(stored == nil ? "new" : "stored")", .account)
+        let response: AnisetteResponse
+        do {
+            response = try await withTimeout(timeout) {
+                try await AnisetteManager().getAnisetteData(anisetteURL: url, identifier: stored?.identifier, adiPb: stored?.adiPb)
+            }
+        } catch {
+            Log.add("anisette from \(url.host ?? server) failed: \(Log.describe(error))", .account)
+            throw error
         }
         if let identifier = response.localIdentifier, let adiPb = response.adiPb,
            stored?.identifier != identifier || stored?.adiPb != adiPb {
             AnisetteIdentityStore.save(AnisetteIdentity(identifier: identifier, adiPb: adiPb))
+            Log.add("anisette identity saved", .account)
         }
+        Log.add("anisette ok from \(url.host ?? server)", .account)
         return response.anisette
     }
 

@@ -3,7 +3,8 @@ from pathlib import Path
 import shutil
 import tempfile
 
-BUNDLE_NAME = "PlayLoader.swiftpm.zip"
+FOLDER_NAME = "PlayLoader.swiftpm"
+BUNDLE_NAME = FOLDER_NAME + ".zip"
 
 
 def package_swiftpm(src: Path, output_path: Path) -> Path:
@@ -12,7 +13,7 @@ def package_swiftpm(src: Path, output_path: Path) -> Path:
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
-        staging = tmp_path / "bundle"
+        staging = tmp_path / FOLDER_NAME
         
         shutil.copytree(
             src,
@@ -20,7 +21,7 @@ def package_swiftpm(src: Path, output_path: Path) -> Path:
             ignore=shutil.ignore_patterns(".git", ".build", output_path.name),
         )
         
-        archive = Path(shutil.make_archive(str(tmp_path / "out"), "zip", staging))
+        archive = Path(shutil.make_archive(str(tmp_path / "out"), "zip", root_dir=tmp_path, base_dir=FOLDER_NAME))
         
         output_path.parent.mkdir(parents=True, exist_ok=True)
         archive.replace(output_path)

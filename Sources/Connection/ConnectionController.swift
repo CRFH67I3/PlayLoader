@@ -25,6 +25,7 @@ final class ConnectionController: ObservableObject {
     func check() {
         guard !running else { return }
         running = true
+        Log.add("connection check started", .connection)
         proxy = .checking
         tunnel = .waiting
         device = .waiting
@@ -32,15 +33,19 @@ final class ConnectionController: ObservableObject {
             let proxyOK = await ConnectionCheck.startProxy()
             try? await Task.sleep(for: .milliseconds(350))
             proxy = proxyOK ? .passed("127.0.0.1:51820") : .failed
+            Log.add("playproxy \(proxyOK ? "running on 127.0.0.1:51820" : "failed to start")", .connection)
 
             tunnel = .checking
             let address = await Task.detached { ConnectionCheck.tunnelAddress() }.value
             try? await Task.sleep(for: .milliseconds(350))
             tunnel = address.map { .passed($0) } ?? .failed
+            Log.add("tunnel address \(address ?? "not found")", .connection)
 
             device = .checking
             let reachable = proxyOK && address != nil ? await ConnectionCheck.deviceReachable() : false
             device = reachable ? .passed(ConnectionCheck.deviceHost) : .failed
+            Log.add("lockdown on \(ConnectionCheck.deviceHost):\(ConnectionCheck.lockdownPort) \(reachable ? "reachable" : "not reachable")", .connection)
+            Log.add("connection check finished, ready \(isReady)", .connection)
             running = false
         }
     }

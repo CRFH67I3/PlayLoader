@@ -51,10 +51,18 @@ enum AppInstaller {
         defer { try? FileManager.default.removeItem(at: workspace) }
 
         await progress(InstallProgress(step: .unpack, fraction: 0))
+        let ipaSize = (try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size] as? Int) ?? 0
+        Log.add("unzipping ipa, \(ipaSize) bytes", .install)
         try FileManager.default.unzipItem(at: ipa, to: workspace)
         let app = try findApp(in: workspace)
-        if !isSigned(app, for: PairingStore.deviceInfo?.udid) {
-            guard let provisioner else { throw AppInstallerError.notSigned }
+        Log.add("found \(app.lastPathComponent), bundle id \(bundleIdentifier(of: app) ?? "missing")", .install)
+        let signed = isSigned(app, for: PairingStore.deviceInfo?.udid)
+        Log.add(signed ? "app is already signed for this device" : "app needs signing", .install)
+        if !signed {
+            guard let provisioner else {
+                Log.add("app needs signing but nobody is signed in", .install)
+                throw AppInstallerError.notSigned
+            }
             await progress(InstallProgress(step: .sign, fraction: 0))
             try await provisioner.sign(app: app) { fraction, detail in
                 await progress(InstallProgress(step: .sign, fraction: fraction, detail: detail))
@@ -67,41 +75,72 @@ enum AppInstaller {
         let files = try files(in: app)
         let total = max(1, files.reduce(0) { $0 + $1.size })
         let stagingPath = "PublicStaging/\(app.lastPathComponent)"
+        Log.add("uploading \(files.filter { !$0.isDirectory }.count) files, \(files.filter(\.isDirectory).count) folders, \(total) bytes", .install)
 
+        Log.add("starting afc", .install)
         let afc = try await device.connect(to: AFCService.self)
         defer { afc.close() }
-        try? await afc.removeItem(at: stagingPath, recursively: true)
-        try? await afc.makeDirectory(at: "PublicStaging")
+        Log.add("afc connected, preparing \(stagingPath)", .install)
+        do {
+            try await afc.removeItem(at: stagingPath, recursively: true)
+            Log.add("removed old staging folder", .install)
+        } catch {
+            Log.add("no old staging folder: \(Log.describe(error))", .install)
+        }
+        do {
+            try await afc.makeDirectory(at: "PublicStaging")
+        } catch {
+            Log.add("PublicStaging: \(Log.describe(error))", .install)
+        }
         try await afc.makeDirectory(at: stagingPath)
 
         var uploaded = 0
         for file in files {
             let path = "\(stagingPath)/\(file.relativePath)"
             if file.isDirectory {
+                Log.add("mkdir \(file.relativePath)", .install)
                 try await afc.makeDirectory(at: path)
                 continue
             }
-            let contents = try Data(contentsOf: file.url, options: .mappedIfSafe)
-            let handle = try await afc.openFile(at: path, mode: .writeOnly)
-            try await handle.write(contents)
-            try await handle.close()
+            do {
+                let contents = try Data(contentsOf: file.url, options: .mappedIfSafe)
+                let handle = try await afc.openFile(at: path, mode: .writeOnly)
+                try await handle.write(contents)
+                try await handle.close()
+            } catch {
+                Log.add("upload failed at \(file.relativePath): \(Log.describe(error))", .install)
+                throw error
+            }
             uploaded += file.size
+            Log.add("uploaded \(file.relativePath) (\(file.size) bytes, \(uploaded)/\(total))", .install)
             let fraction = Double(uploaded) / Double(total)
             Task { await progress(InstallProgress(step: .upload, fraction: fraction)) }
         }
 
+        Log.add("upload finished, starting installation proxy", .install)
         let installer = try await device.connect(to: InstallationProxyService.self)
         defer { installer.close() }
-        try await installer.install(packagePath: stagingPath, options: ["PackageType": "Developer"]) { percent in
-            await progress(InstallProgress(step: .install, fraction: Double(percent) / 100))
+        do {
+            try await installer.install(packagePath: stagingPath, options: ["PackageType": "Developer"]) { percent in
+                Log.add("installation proxy \(percent)%", .install)
+                await progress(InstallProgress(step: .install, fraction: Double(percent) / 100))
+            }
+        } catch {
+            Log.add("installation proxy failed: \(Log.describe(error))", .install)
+            throw error
         }
+        Log.add("installation proxy finished", .install)
 
         if let folder = SideStorePairing.documentsFolder(for: app), let identifier = bundleIdentifier(of: app) {
+            Log.add("placing pairing file for SideStore in Documents/\(folder)", .install)
             do {
                 try await SideStorePairing.place(on: device, bundleIdentifier: identifier, folder: folder)
+                Log.add("pairing file placed", .install)
             } catch {
-                installLog.error("pairing file not placed: \(error.localizedDescription, privacy: .public)")
+                Log.add("pairing file not placed: \(Log.describe(error))", .install)
             }
+        } else {
+            Log.add("not SideStore, skipping pairing file", .install)
         }
         await progress(InstallProgress(step: .install, fraction: 1))
     }
@@ -131,7 +170,10 @@ enum AppInstaller {
         let payload = workspace.appendingPathComponent("Payload")
         let apps = (try? FileManager.default.contentsOfDirectory(at: payload, includingPropertiesForKeys: nil))?
             .filter { $0.pathExtension == "app" } ?? []
-        guard apps.count == 1 else { throw AppInstallerError.noApp }
+        guard apps.count == 1 else {
+            Log.add("Payload has \(apps.count) apps", .install)
+            throw AppInstallerError.noApp
+        }
         return apps[0]
     }
 

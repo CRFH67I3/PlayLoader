@@ -23,11 +23,13 @@ jobs:
         id: package
         run: |
           ZIP_PATH=$(python3 scripts/package_swiftpm.py)
+          mkdir -p artifact
+          unzip -q "$ZIP_PATH" -d artifact
           echo "zip_path=$ZIP_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: PlayLoader.swiftpm
-          path: ${{ steps.package.outputs.zip_path }}
+          path: artifact/
           if-no-files-found: error
