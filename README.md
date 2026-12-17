@@ -6,10 +6,33 @@
 <p align="center">Install SideStore through a Swift Playgrounds app with NO computer!</p>
 
 <div align="center">
+  <a href="https://github.com/PlayLoader/PlayLoader/releases/latest">
+    <img src="https://img.shields.io/github/v/release/PlayLoader/PlayLoader?style=for-the-badge&label=release"/>
+  </a>
+  <a href="https://github.com/PlayLoader/PlayLoader/releases">
+    <img src="https://img.shields.io/github/downloads/PlayLoader/PlayLoader/total?style=for-the-badge"/>
+  </a>
+  <a href="https://github.com/PlayLoader/PlayLoader/actions/workflows/build-and-package.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/PlayLoader/PlayLoader/build-and-package.yml?branch=main&style=for-the-badge&label=build"/>
+  </a>
+  <a href="https://github.com/PlayLoader/PlayLoader/blob/main/LICENSE">
+    <img src="https://img.shields.io/github/license/PlayLoader/PlayLoader?style=for-the-badge"/>
+  </a>
+  <br>
+  <a href="https://www.apple.com/ipados/">
+    <img src="https://img.shields.io/badge/iPadOS-27%2B-black?style=for-the-badge&logo=apple"/>
+  </a>
+  <a href="https://github.com/PlayLoader/PlayLoader/stargazers">
+    <img src="https://img.shields.io/github/stars/PlayLoader/PlayLoader?style=for-the-badge"/>
+  </a>
   <a href="https://discord.gg/aw22kGBmmC">
     <img src="https://img.shields.io/discord/1580066012450000948?style=for-the-badge&logo=discord&color=5865F2"/>
   </a>
 </div>
+
+<p align="center">
+  <img src="https://repobeats.axiom.co/api/embed/b13634a731d10589a6473b7ce35e0f8e0dfa91b5.svg" alt="Repobeats analytics">
+</p>
 
 
 
@@ -31,9 +54,9 @@ Swift Playgrounds can build and run real apps right on an iPad, but only from Sw
 | --- | --- | --- |
 | em_proxy (Rust) | Ships as a prebuilt framework | [PlayProxy](https://github.com/PlayLoader/PlayProxy), a WireGuard loopback in Swift. CryptoKit has no BLAKE2s, so we wrote that too |
 | minimuxer / idevice (Rust), libimobiledevice (C) | Rust and C can't be built | [swift-rsd](https://github.com/IntelRyzenYT/swift-rsd): Apple's remote pairing, the encrypted device tunnel and a small TCP/IP stack, all in Swift |
-| AltSign (Objective-C/C++), Rust anisette clients | Not Swift, and need prebuilt libraries | [yupsette](https://github.com/PlayLoader/yupsette): Apple ID sign-in, anisette v3 and Apple's developer services in Swift |
-| zsign / ldid (C++) | C++ can't be built | Apple's own code signer in Security.framework |
-| ZIP and device-service libraries | Extra C or prebuilt dependencies | Our own Swift ZIP reader (using Apple's Compression) and Swift clients for the device's upload and install services |
+| AltSign (Objective-C/C++), Rust anisette clients | Not Swift, and need prebuilt libraries | [StosSign](https://github.com/stossy11/StosSign) (by [stossy11](https://github.com/stossy11)): Apple ID sign-in, anisette and Apple's developer services in Swift |
+| zsign / ldid (C++) | C++ can't be built | [StosSign](https://github.com/stossy11/StosSign)'s code signer, written in Swift |
+| ZIP and device-service libraries | Extra C or prebuilt dependencies | [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) for unzipping apps, and [swift-rsd](https://github.com/IntelRyzenYT/swift-rsd)'s Swift clients for the device's upload and install services |
 
 
 ## How to use
@@ -51,6 +74,12 @@ Swift Playgrounds can build and run real apps right on an iPad, but only from Sw
 
 - [SideStore](https://sidestore.io) the app store this project installs
 - [Swift Playgrounds](https://www.apple.com/swift/playgrounds/)  Apple's Swift compiler the app runs in
+
+## Star History
+
+<a href="https://star-history.com/#PlayLoader/PlayLoader&Date">
+  <img src="https://api.star-history.com/svg?repos=PlayLoader/PlayLoader&type=Date" alt="Star history" width="600">
+</a>
 
 ## License
 
