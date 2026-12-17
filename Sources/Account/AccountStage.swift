@@ -245,6 +245,7 @@ private struct SignedInView: View {
     let appleID: String
     let team: String?
     let next: () -> Void
+    @State private var managing = false
 
     var body: some View {
         WizardPage("Apple ID", subtitle: "You're signed in.") {
@@ -279,15 +280,24 @@ private struct SignedInView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .reveal(2)
-            Button("Sign Out") { account.signOut() }
-                .buttonStyle(.bordered)
+            AppIDCounter(manager: account.manager)
                 .reveal(3)
+            HStack {
+                Button("Manage Account") { managing = true }
+                Button("Sign Out") { account.signOut() }
+            }
+            .buttonStyle(.bordered)
+            .reveal(4)
         } buttons: {
             Button("Next", action: next)
                 .buttonStyle(.borderedProminent)
         }
+        .sheet(isPresented: $managing) {
+            AccountManagerView(manager: account.manager)
+        }
     }
 }
+
 
 private struct AnisettePicker: View {
     @ObservedObject var account: AccountController

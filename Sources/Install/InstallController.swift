@@ -24,6 +24,7 @@ final class InstallController: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
+    @Published private(set) var certificateLimit = false
     @Published private(set) var builds: [NightlySource: NightlyBuild] = [:]
 
     private var task: Task<Void, Never>?
@@ -43,6 +44,7 @@ final class InstallController: ObservableObject {
     func install(_ source: InstallSource, account: AccountController) {
         guard !isRunning else { return }
         Log.add("install started: \(Self.describe(source))", .install)
+        certificateLimit = false
         phase = .running(source, InstallProgress(step: .download, fraction: 0))
         KeepAlive.shared.start()
         task = Task {
@@ -85,6 +87,7 @@ final class InstallController: ObservableObject {
                     self.phase = .running(current, progress)
                 }
                 Log.add("install finished: \(source.title)", .install)
+                if provisioner != nil { account.manager.reset() }
                 phase = .done(source.title)
             } catch is CancellationError {
                 Log.add("install cancelled", .install)
@@ -98,6 +101,8 @@ final class InstallController: ObservableObject {
                 phase = .failed("Your Apple ID sign-in has expired. Go back to step 4 and sign in again.")
             } catch {
                 Log.add("install failed: \(Log.describe(error))", .install)
+                if case ProvisioningError.certificateLimit = error { certificateLimit = true }
+                account.manager.reset()
                 phase = .failed(Self.describe(error))
             }
         }
@@ -109,6 +114,7 @@ final class InstallController: ObservableObject {
     }
 
     func reset() {
+        certificateLimit = false
         phase = .idle
     }
 
