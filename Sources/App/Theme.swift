@@ -222,6 +222,7 @@ struct CapsuleField<Field: Hashable>: View {
     let field: Field
     var focus: FocusState<Field?>.Binding
     var pasteable = false
+    var active: Bool?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -249,7 +250,7 @@ struct CapsuleField<Field: Hashable>: View {
         .padding(.trailing, pasteable ? 8 : 22)
         .frame(minHeight: 56)
         .background(Theme.field, in: Capsule())
-        .overlay(Capsule().stroke(focus.wrappedValue == field ? Theme.accent : .clear, lineWidth: 2))
+        .overlay(Capsule().stroke(active ?? (focus.wrappedValue == field) ? Theme.accent : .clear, lineWidth: 2))
         .contentShape(Capsule())
         .onTapGesture { focus.wrappedValue = field }
     }

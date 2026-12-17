@@ -26,6 +26,7 @@ private struct LoginView: View {
     @State private var appleID = ""
     @State private var password = ""
     @State private var choosingServer = false
+    @State private var active = Field.appleID
     @FocusState private var focus: Field?
 
     private var working: Bool { account.phase == .working }
@@ -37,26 +38,42 @@ private struct LoginView: View {
     var body: some View {
         WizardPage("Login with Apple ID", subtitle: "Used to create a free dev team for app installation.") {
             VStack(spacing: 12) {
-                CapsuleField(placeholder: "email@provider.com", text: $appleID, field: Field.appleID, focus: $focus, pasteable: true)
+                CapsuleField(placeholder: "email@provider.com", text: $appleID, field: Field.appleID, focus: $focus, pasteable: true, active: active == .appleID)
+                    .simultaneousGesture(TapGesture().onEnded { active = .appleID })
                     .textContentType(.username)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.next)
                     .onSubmit { focus = .password }
-                CapsuleField(placeholder: "Password", text: $password, secure: true, field: Field.password, focus: $focus, pasteable: true)
+                CapsuleField(placeholder: "Password", text: $password, secure: true, field: Field.password, focus: $focus, pasteable: true, active: active == .password)
+                    .simultaneousGesture(TapGesture().onEnded { active = .password })
                     .textContentType(.password)
                     .submitLabel(.go)
                     .onSubmit(signIn)
             }
             .disabled(working)
             .reveal(1)
+            .onChange(of: focus) { _, field in
+                if let field { active = field }
+            }
+
+            TextPad(text: active == .appleID ? $appleID : $password) {
+                if active == .appleID {
+                    active = .password
+                } else {
+                    signIn()
+                }
+            }
+            .disabled(working)
+            .frame(maxWidth: .infinity)
+            .reveal(2)
 
             Text("Your email is private and only shared with Apple's servers for provisioning. Your email is not shared nor stored by PlayLoader")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .reveal(2)
+                .reveal(3)
 
             if account.cooldownUntil != nil {
                 Text("Try again kater")
