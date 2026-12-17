@@ -12,13 +12,13 @@ enum ProvisioningError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .keychain(let status):
-            "Couldn't save the signing certificate (\(status))."
+            "Couldn't save the signing certificate (\(status))"
         case .certificateUnavailable:
-            "Apple didn't issue the development certificate. Try again in a minute."
+            "No certificate was issued"
         case .certificateLimit(let owners):
             owners.isEmpty
-                ? "Your Apple ID already has as many development certificates as it can. Revoke one, for example in SideStore or Xcode, then try again."
-                : "Your Apple ID already has as many development certificates as it can (from \(owners.joined(separator: ", "))). Revoke one, for example in SideStore or Xcode, then try again."
+                ? "You have reached the maximum number of development certificates for your account"
+                : "You have reached the maximum number of development certificates for your account (from \(owners.joined(separator: ", ")))."
         case .notPaired:
             "Pair this device first."
         }

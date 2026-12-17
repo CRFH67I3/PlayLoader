@@ -11,9 +11,9 @@ enum AppInstallerError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noApp:
-            "The IPA has no app inside Payload."
+            "This is not an .ipa file"
         case .notSigned:
-            "Sign in with your Apple ID (step 4) so PlayLoader can sign this app."
+            "You need to sign in to install this app"
         case .uploadStalled(let file):
             "The upload stopped responding at \(file). Turn the VPN off and on, then try again."
         }
