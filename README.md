@@ -39,7 +39,7 @@ Swift Playgrounds can build and run real apps right on an iPad, but only from Sw
 ## How to use
 
 1. Download the swift package from [Releases](https://github.com/PlayLoader/PlayLoader/releases)
-2. [Download WireGuard](https://apps.apple.com/us/app/localdevvpn/id6755608044) and the [SideStore .conf file](https://apps.apple.com/us/app/wireguard/id1441195209) (required for sign in and SideStore installation)
+2. [Download WireGuard](https://apps.apple.com/us/app/wireguard/id1441195209) and the [SideStore .conf file](https://github.com/SideStore/SideStore/releases/download/0.1.1/SideStore.conf) (required for sign in and SideStore installation)
 3. Import the .conf file into WireGuard and start the VPN
 4. Open the app in Swift Playgrounds
 5. Run the app to install SideStore
