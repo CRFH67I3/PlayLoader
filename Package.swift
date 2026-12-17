@@ -42,7 +42,8 @@ let package = Package(
         .package(url: "https://github.com/IntelRyzenYT/swift-rsd", exact: "0.1.0"),
         .package(url: "https://github.com/weichsel/ZIPFoundation", exact: "0.9.20"),
         .package(url: "https://github.com/PlayLoader/PlayProxy", revision: "12db66bd3b79fc29fa6eaa98d62cda5b9244fdf0"),
-        .package(url: "https://github.com/stossy11/StosSign", exact: "0.0.5")
+        .package(url: "https://github.com/stossy11/StosSign", exact: "0.0.5"),
+        .package(url: "https://github.com/apple/swift-asn1.git", exact: "1.7.6")
     ],
     targets: [
         .executableTarget(
