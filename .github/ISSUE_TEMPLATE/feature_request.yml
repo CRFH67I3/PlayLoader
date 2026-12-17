@@ -1,0 +1,28 @@
+name: Feature Request
+description: Suggest a new feature or improvement
+labels: ["enhancement"]
+assignees: ["alolaxd", "IntelRyzenYT"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What do you want?
+      description: Describe the feature and why it would be useful.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Have you tried any workarounds or other approaches?
+    validations:
+      required: false
+
+  - type: input
+    id: device
+    attributes:
+      label: Device / iPadOS Version (if relevant)
+      placeholder: iPad Air 5, iPadOS 27.0
+    validations:
+      required: false

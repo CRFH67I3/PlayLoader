@@ -1,0 +1,91 @@
+name: Bug Report
+description: Something isn't working right
+labels: ["bug"]
+assignees: ["alolaxd", "IntelRyzenYT"]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: e.g. iPad (10th generation), iPad Air 5
+      placeholder: iPad Pro (M4)
+    validations:
+      required: true
+
+  - type: input
+    id: ipados-version
+    attributes:
+      label: iPadOS Version
+      placeholder: "27.0"
+    validations:
+      required: true
+
+  - type: input
+    id: playgrounds-version
+    attributes:
+      label: Swift Playgrounds Version
+      placeholder: "4.7"
+    validations:
+      required: true
+
+  - type: input
+    id: playloader-version
+    attributes:
+      label: PlayLoader Version
+      description: Check the release you downloaded
+      placeholder: "1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: step
+    attributes:
+      label: Which step went wrong?
+      options:
+        - Connection
+        - Pairing
+        - Sign in
+        - Install
+        - After installing
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: vpn
+    attributes:
+      label: VPN App
+      options:
+        - WireGuard
+        - LocalDevVPN
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly. Include what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we trigger this?
+      placeholder: |
+        1. Open PlayLoader
+        2. Go to '...'
+        3. See error
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Screenshots
+      description: Paste any relevant output or attach screenshots.
+    validations:
+      required: false
