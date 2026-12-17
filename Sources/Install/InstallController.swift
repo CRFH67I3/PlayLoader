@@ -42,6 +42,7 @@ final class InstallController: ObservableObject {
 
     func install(_ source: InstallSource, account: AccountController) {
         guard !isRunning else { return }
+        Log.add("install started: \(Self.describe(source))", .install)
         phase = .running(source, InstallProgress(step: .download, fraction: 0))
         KeepAlive.shared.start()
         task = Task {
@@ -54,6 +55,7 @@ final class InstallController: ObservableObject {
                 case .nightly(let nightly):
                     let cached = builds[nightly]
                     let build = if let cached { cached } else { await nightly.latest() }
+                    Log.add("nightly \(nightly.title) at \(build.url.absoluteString), size \(build.size.map(String.init) ?? "unknown"), updated \(build.updated.map { "\($0)" } ?? "unknown")", .install)
                     ipa = try await download(build.url, for: source)
                     downloaded = ipa
                 case .url(let url):
@@ -64,30 +66,45 @@ final class InstallController: ObservableObject {
                     defer { if accessing { url.stopAccessingSecurityScopedResource() } }
                     let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ipa")
                     try FileManager.default.copyItem(at: url, to: copy)
+                    Log.add("copied \(url.lastPathComponent), accessing \(accessing)", .install)
                     ipa = copy
                     downloaded = copy
                 }
                 try Task.checkCancellation()
                 let provisioner = try await account.provisioner()
+                Log.add(provisioner == nil ? "no signing account, app must already be signed" : "signing account ready", .install)
+                var lastStep: InstallStep?
+                var lastDetail: String?
                 try await AppInstaller.install(ipa: ipa, provisioner: provisioner) { progress in
+                    if progress.step != lastStep || (progress.detail != nil && progress.detail != lastDetail) {
+                        Log.add("step \(progress.step)\(progress.detail.map { ": \($0)" } ?? "")", .install)
+                        lastStep = progress.step
+                        lastDetail = progress.detail
+                    }
                     guard case .running(let current, _) = self.phase else { return }
                     self.phase = .running(current, progress)
                 }
+                Log.add("install finished: \(source.title)", .install)
                 phase = .done(source.title)
             } catch is CancellationError {
+                Log.add("install cancelled", .install)
                 phase = .idle
             } catch let error as URLError where error.code == .cancelled {
+                Log.add("install cancelled", .install)
                 phase = .idle
             } catch AccountError.sessionExpired {
+                Log.add("install stopped, sign-in expired", .install)
                 account.sessionExpired()
                 phase = .failed("Your Apple ID sign-in has expired. Go back to step 4 and sign in again.")
             } catch {
+                Log.add("install failed: \(Log.describe(error))", .install)
                 phase = .failed(Self.describe(error))
             }
         }
     }
 
     func cancel() {
+        Log.add("cancel requested", .install)
         task?.cancel()
     }
 
@@ -95,8 +112,17 @@ final class InstallController: ObservableObject {
         phase = .idle
     }
 
+    private nonisolated static func describe(_ source: InstallSource) -> String {
+        switch source {
+        case .nightly(let nightly): "nightly \(nightly.title)"
+        case .url(let url): "link \(url.absoluteString)"
+        case .file(let url): "file \(url.lastPathComponent)"
+        }
+    }
+
     private func download(_ url: URL, for source: InstallSource) async throws -> URL {
-        try await Downloader.download(url) { received, total in
+        Log.add("downloading \(url.absoluteString)", .install)
+        return try await Downloader.download(url) { received, total in
             let fraction = total > 0 ? Double(received) / Double(total) : 0
             let detail = total > 0
                 ? "\(Self.megabytes(received)) of \(Self.megabytes(total))"

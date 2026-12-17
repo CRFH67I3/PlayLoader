@@ -36,6 +36,7 @@ final class PairingController: ObservableObject {
 
     func start() {
         let previous = server
+        Log.add("starting pairing server", .pairing)
         phase = .waiting
         justPaired = false
         KeepAlive.shared.start()
@@ -53,6 +54,7 @@ final class PairingController: ObservableObject {
             await previous?.stop()
             do {
                 try await server.start()
+                Log.add("pairing server running, waiting for the device", .pairing)
             } catch {
                 fail(error)
             }
@@ -60,12 +62,14 @@ final class PairingController: ObservableObject {
     }
 
     func cancel() {
+        Log.add("pairing cancelled", .pairing)
         Task { await stopServer() }
         KeepAlive.shared.stop()
         phase = PairingStore.deviceInfo.map(Phase.paired) ?? .idle
     }
 
     func forget() {
+        Log.add("pairing file removed", .pairing)
         PairingStore.remove()
         phase = .idle
     }
@@ -73,6 +77,7 @@ final class PairingController: ObservableObject {
     func importPairingFile(from result: Result<URL, Error>) {
         switch result {
         case .success(let url):
+            Log.add("importing pairing file \(url.lastPathComponent)", .pairing)
             phase = .importing
             justPaired = false
             Task {
@@ -83,12 +88,14 @@ final class PairingController: ObservableObject {
                     defer { url.stopAccessingSecurityScopedResource() }
 
                     let pairingFile = try RPPairingFile(at: url)
+                    Log.add("pairing file parsed", .pairing)
                     let device = try await DeviceConnection.open(
                         pairingFile: pairingFile,
                         altIRK: PairingStore.deviceAltIRK(from: url)
                     )
 
                     let udid = try await device.getUDID()
+                    Log.add("device answered with its udid", .pairing)
                     let lockdown = try await device.connect(to: LockdownClient.self)
                     defer { lockdown.close() }
 
@@ -98,6 +105,7 @@ final class PairingController: ObservableObject {
                         udid: udid
                     )
                     try PairingStore.save(pairingFile: pairingFile, info: info)
+                    Log.add("pairing file imported for \(info.model)", .pairing)
                     phase = .paired(info)
                 } catch {
                     fail(error)
@@ -105,6 +113,7 @@ final class PairingController: ObservableObject {
             }
         case .failure(let error):
             if let error = error as? CocoaError, error.code == .userCancelled {
+                Log.add("pairing file import cancelled", .pairing)
                 return
             }
             fail(error)
@@ -112,8 +121,10 @@ final class PairingController: ObservableObject {
     }
 
     private func finish(_ device: PairedDevice) async {
+        Log.add("device paired: \(device.model)", .pairing)
         do {
             try PairingStore.save(device)
+            Log.add("pairing file saved", .pairing)
             justPaired = true
             phase = .paired(PairedDeviceInfo(name: device.name, model: device.model, udid: device.udid))
         } catch {
@@ -125,12 +136,14 @@ final class PairingController: ObservableObject {
         Task {
             try? await Task.sleep(for: .seconds(10))
             guard let finished, finished === self.server else { return }
+            Log.add("stopping pairing server", .pairing)
             await stopServer()
             KeepAlive.shared.stop()
         }
     }
 
     private func fail(_ error: Error) {
+        Log.add("pairing failed: \(Log.describe(error))", .pairing)
         KeepAlive.shared.stop()
         phase = .failed(error.localizedDescription)
     }

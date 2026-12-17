@@ -6,7 +6,8 @@ import SwiftUI
 @main
 struct PlayLoaderApp: App {
     init() {
-        launchLog.notice("app init")
+        Log.add("PlayLoader \(UpdateChecker.version) (\(UpdateChecker.build)) starting", .app)
+        Log.add("device \(Log.deviceModel), \(ProcessInfo.processInfo.operatingSystemVersionString)", .app)
     }
 
     var body: some Scene {

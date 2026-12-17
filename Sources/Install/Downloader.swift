@@ -52,13 +52,16 @@ final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendabl
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         let outcome: Result<URL, Error>
-        if let status = (downloadTask.response as? HTTPURLResponse)?.statusCode, status != 200 {
+        let http = downloadTask.response as? HTTPURLResponse
+        Log.add("download response \(http?.statusCode ?? 0) from \(http?.url?.host ?? "unknown"), \(http?.mimeType ?? "no type")", .install)
+        if let status = http?.statusCode, status != 200 {
             outcome = .failure(DownloadError.httpStatus(status))
         } else {
             do {
                 try? FileManager.default.removeItem(at: destination)
                 try FileManager.default.moveItem(at: location, to: destination)
                 let size = (try FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? Int) ?? 0
+                Log.add("downloaded \(size) bytes", .install)
                 outcome = size > 0 ? .success(destination) : .failure(DownloadError.empty)
             } catch {
                 outcome = .failure(error)
@@ -70,7 +73,10 @@ final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendabl
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let (continuation, outcome): (CheckedContinuation<URL, Error>?, Result<URL, Error>) = lock.withLock {
             defer { self.continuation = nil }
-            if let error { return (self.continuation, .failure(error)) }
+            if let error {
+                Log.add("download failed: \(Log.describe(error))", .install)
+                return (self.continuation, .failure(error))
+            }
             return (self.continuation, result ?? .failure(DownloadError.empty))
         }
         continuation?.resume(with: outcome)

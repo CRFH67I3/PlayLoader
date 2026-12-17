@@ -14,6 +14,8 @@ struct RootView: View {
     @StateObject private var pairing = PairingController()
     @StateObject private var account = AccountController()
     @StateObject private var installer = InstallController()
+    @StateObject private var updates = UpdateChecker()
+    @State private var showingAdvanced = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -41,9 +43,31 @@ struct RootView: View {
             .environment(\.wizardStep, stage.map { WizardStep(number: $0.rawValue + 2, count: SetupStage.allCases.count + 1) })
             .environment(\.wizardBack, stage == nil ? nil : back)
         }
-        .onAppear { launchLog.notice("root appeared") }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 10) {
+                Spacer()
+                if updates.updateAvailable {
+                    Button("Update Available") { showingAdvanced = true }
+                        .buttonStyle(.borderedProminent)
+                }
+                Button {
+                    showingAdvanced = true
+                } label: {
+                    Label("Advanced", systemImage: "gearshape")
+                }
+                .buttonStyle(.bordered)
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+        }
+        .sheet(isPresented: $showingAdvanced) {
+            AdvancedView(updates: updates)
+        }
+        .task { await updates.check() }
+        .onAppear { Log.add("root view appeared", .app) }
         .onChange(of: scenePhase) { _, phase in
-            launchLog.notice("phase \(String(describing: phase), privacy: .public)")
+            Log.add("scene phase \(String(describing: phase))", .app)
         }
     }
 
@@ -58,6 +82,7 @@ struct RootView: View {
 
     private func move(to target: SetupStage?, forward: Bool) {
         self.forward = forward
+        Log.add("stage \(target.map { String(describing: $0) } ?? "welcome")", .app)
         DispatchQueue.main.async {
             withAnimation(.easeInOut(duration: 0.3)) { stage = target }
         }

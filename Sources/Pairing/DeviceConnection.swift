@@ -34,15 +34,29 @@ enum DeviceConnection {
 
     static func open(pairingFile: RPPairingFile, altIRK: Data?) async throws -> RemoteDevice {
         let port = try await remotePairingPort(altIRK: altIRK)
+        Log.add("connecting to \(ConnectionCheck.deviceHost):\(port)", .pairing)
         let device = try RemoteDevice(host: ConnectionCheck.deviceHost, port: port, pairingFile: pairingFile)
-        try await device.connect()
+        do {
+            try await device.connect()
+        } catch {
+            Log.add("device connection failed: \(Log.describe(error))", .pairing)
+            throw error
+        }
+        Log.add("device connected over the tunnel", .pairing)
         return device
     }
 
     static func remotePairingPort(altIRK: Data? = PairingStore.deviceAltIRK()) async throws -> UInt16 {
+        Log.add("browsing for \(serviceType), alt irk \(altIRK?.count == 16 ? "present" : "missing")", .pairing)
         let results = await browse(for: .seconds(3))
-        guard let result = pick(results, altIRK: altIRK) else { throw DeviceConnectionError.serviceNotFound }
-        return try await resolvePort(result.endpoint)
+        Log.add("found \(results.count) remote pairing service\(results.count == 1 ? "" : "s")", .pairing)
+        guard let result = pick(results, altIRK: altIRK) else {
+            Log.add("no matching remote pairing service", .pairing)
+            throw DeviceConnectionError.serviceNotFound
+        }
+        let port = try await resolvePort(result.endpoint)
+        Log.add("remote pairing port \(port)", .pairing)
+        return port
     }
 
     private static func pick(_ results: [NWBrowser.Result], altIRK: Data?) -> NWBrowser.Result? {
@@ -55,7 +69,10 @@ enum DeviceConnection {
                 }
                 return SipHash.authTag(altIRK: altIRK, identifier: identifier) == tag
             }
-            if let match { return match }
+            if let match {
+                Log.add("matched service by auth tag", .pairing)
+                return match
+            }
         }
         return results.count == 1 ? results.first : nil
     }
@@ -87,6 +104,7 @@ enum DeviceConnection {
                     }
                     connection.cancel()
                 case .failed(let error):
+                    Log.add("port resolve failed: \(Log.describe(error))", .pairing)
                     once.run { continuation.resume(throwing: error) }
                 case .cancelled:
                     once.run { continuation.resume(throwing: DeviceConnectionError.portUnavailable) }
