@@ -15,6 +15,7 @@ The app has to build inside Swift Playgrounds, so:
 - Pin dependencies with `exact:` or `revision:`, never version ranges
 - Keep the minimum at iOS 17.4 unless the maintainers decide otherwise
 - `Package.swift` uses `AppleProductTypes`, so don't turn it into a plain library package
+- `swift build` won't work because `AppleProductTypes` only exists in Swift Playgrounds and Xcode. Use `xcodebuild` instead
 
 ## Layout
 
@@ -46,8 +47,6 @@ Real testing happens on a device in Swift Playgrounds. Don't install builds on d
 
 ## Code style
 
-- No comments unless something really needs one. If you add one, keep it to 3-4 words, lowercase, with no periods or commas
-- Don't use `///` doc comments or `// MARK:`
 - Match the existing SwiftUI style and use the components in `Sources/App/Theme.swift`
 - Keep the UI flat and native, with no glow or gradients
 
@@ -62,13 +61,18 @@ Real testing happens on a device in Swift Playgrounds. Don't install builds on d
 - Log what PlayLoader is doing with `Log.add(message, category)`, so the logs in Advanced are useful for debugging
 - Never log the Apple ID, password, verification codes, UDID, team ID or device name
 
+## Using AI
+
+- Code can be written with AI, but you must fully understand all of it and be able to explain it
+- Everything else must be written by a human, including PR titles, PR descriptions, issues and conversations with the maintainers
+- Maintainers must be able to see when something was written by AI. If an AI agent wrote or changed code in a commit, add a `Co-Authored-By:` trailer naming the model, for example `Co-Authored-By: <model name and version> <email>`
+
 ## Commits and pull requests
 
 - Commit messages are `type: subject`, short and lowercase, for example `fix: package a swiftpm folder instead of a zip`
 - Types are `feat`, `fix`, `docs`, `style`, `refactor`, `test` and `chore`
 - PR titles and bodies use normal capitalization and a short bullet list
 - Fill in the PR template
-- Don't add AI attribution such as `Co-Authored-By` lines or "Generated with" notes to commits, PRs or files
 
 ## Releases
 
