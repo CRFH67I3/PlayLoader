@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 struct LogEntry: Identifiable {
     let id = UUID()
@@ -22,9 +21,10 @@ final class Log: ObservableObject {
     nonisolated static var fileURL: URL { LogFile.shared.url }
 
     nonisolated static func add(_ message: String, _ category: Category) {
-        Logger(subsystem: "com.playloader.playloader", category: category.rawValue).notice("\(message, privacy: .public)")
         let entry = LogEntry(date: Date(), category: category, message: message)
-        LogFile.shared.write(line(entry))
+        let text = line(entry)
+        print(text)
+        LogFile.shared.write(text)
         Task { @MainActor in shared.append(entry) }
     }
 
@@ -55,21 +55,23 @@ final class Log: ObservableObject {
         return withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }
 
-    nonisolated private static let timeFormatter: DateFormatter = {
+    nonisolated fileprivate static func formatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "HH:mm:ss.SSS"
+        formatter.dateFormat = format
         return formatter
-    }()
+    }
+
+    nonisolated private static let dateFormatter = formatter("yyyy-MM-dd HH:mm:ss.SSS")
 
     nonisolated static func line(_ entry: LogEntry) -> String {
-        "\(timeFormatter.string(from: entry.date)) [\(entry.category.rawValue)] \(entry.message)"
+        "\(dateFormatter.string(from: entry.date)) [\(entry.category.rawValue)] \(entry.message)"
     }
 }
 
 private final class LogFile: @unchecked Sendable {
     static let shared = LogFile()
-    private static let maxSize = 5_000_000
+    private static let keptSessions = 50
 
     let url: URL
     private let lock = NSLock()
@@ -77,32 +79,30 @@ private final class LogFile: @unchecked Sendable {
 
     private init() {
         let manager = FileManager.default
-        let folder = manager.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        url = folder.appendingPathComponent("PlayLoader.log")
-        if let size = try? manager.attributesOfItem(atPath: url.path)[.size] as? Int, size > Self.maxSize {
-            let previous = folder.appendingPathComponent("PlayLoader.previous.log")
-            try? manager.removeItem(at: previous)
-            try? manager.moveItem(at: url, to: previous)
-        }
-        if !manager.fileExists(atPath: url.path) {
-            manager.createFile(atPath: url.path, contents: nil)
-        }
+        let folder = manager.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs", isDirectory: true)
+        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = Log.formatter("yyyy-MM-dd-HH-mm-ss").string(from: Date())
+        url = folder.appendingPathComponent("\(name)-PlayLoader.log")
+        manager.createFile(atPath: url.path, contents: nil)
         handle = try? FileHandle(forWritingTo: url)
-        _ = try? handle?.seekToEnd()
-        append("--- \(Date().formatted(.iso8601)) ---")
+
+        let sessions = ((try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasSuffix("-PlayLoader.log") }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        for old in sessions.dropFirst(Self.keptSessions) {
+            try? manager.removeItem(at: old)
+        }
     }
 
     func write(_ line: String) {
-        lock.withLock { append(line) }
+        lock.withLock {
+            try? handle?.write(contentsOf: Data((line + "\n").utf8))
+        }
     }
 
     func clear() {
         lock.withLock {
             try? handle?.truncate(atOffset: 0)
         }
-    }
-
-    private func append(_ line: String) {
-        try? handle?.write(contentsOf: Data((line + "\n").utf8))
     }
 }
