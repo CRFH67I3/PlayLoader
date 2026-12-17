@@ -6,6 +6,7 @@ import ZIPFoundation
 enum AppInstallerError: LocalizedError {
     case noApp
     case notSigned
+    case uploadStalled(String)
 
     var errorDescription: String? {
         switch self {
@@ -13,6 +14,8 @@ enum AppInstallerError: LocalizedError {
             "The IPA has no app inside Payload."
         case .notSigned:
             "Sign in with your Apple ID (step 4) so PlayLoader can sign this app."
+        case .uploadStalled(let file):
+            "The upload stopped responding at \(file). Turn the VPN off and on, then try again."
         }
     }
 }
@@ -105,8 +108,11 @@ enum AppInstaller {
             do {
                 let contents = try Data(contentsOf: file.url, options: .mappedIfSafe)
                 let handle = try await afc.openFile(at: path, mode: .writeOnly)
-                try await handle.write(contents)
-                try await handle.close()
+                for start in stride(from: contents.startIndex, to: contents.endIndex, by: writeChunk) {
+                    let piece = contents.subdata(in: start..<min(start + writeChunk, contents.endIndex))
+                    try await withTimeout(file.relativePath) { try await handle.write(piece) }
+                }
+                try await withTimeout(file.relativePath) { try await handle.close() }
             } catch {
                 Log.add("upload failed at \(file.relativePath): \(Log.describe(error))", .install)
                 throw error
@@ -203,5 +209,45 @@ enum AppInstaller {
             ))
         }
         return result
+    }
+}
+
+private let writeChunk = 1024 * 1024
+private let writeTimeout: Duration = .seconds(30)
+
+private func withTimeout(_ file: String, _ operation: @escaping @Sendable () async throws -> Void) async throws {
+    let gate = TimeoutGate()
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        gate.continuation = continuation
+        let work = Task {
+            do {
+                try await operation()
+                gate.finish(.success(()))
+            } catch {
+                gate.finish(.failure(error))
+            }
+        }
+        Task {
+            try? await Task.sleep(for: writeTimeout)
+            if gate.finish(.failure(AppInstallerError.uploadStalled(file))) {
+                Log.add("write timed out after \(writeTimeout) at \(file)", .install)
+                work.cancel()
+            }
+        }
+    }
+}
+
+private final class TimeoutGate: @unchecked Sendable {
+    private let lock = NSLock()
+    var continuation: CheckedContinuation<Void, Error>?
+
+    @discardableResult
+    func finish(_ result: Result<Void, Error>) -> Bool {
+        lock.withLock {
+            guard let continuation else { return false }
+            self.continuation = nil
+            continuation.resume(with: result)
+            return true
+        }
     }
 }
