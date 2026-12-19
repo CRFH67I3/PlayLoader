@@ -38,8 +38,6 @@
 </p>
 
 
-
-
 ## What is this?
 
 PlayLoader is a fully on device sideloader that can install any .ipa file or directly install [SideStore](https://sidestore.io) on your iPad. It takes advantage of Swift Playgrounds' ability to run code on-device to handle the installation process without needing a Mac or PC.
@@ -75,6 +73,7 @@ Swift Playgrounds can build and run real apps right on an iPad, but only from Sw
 
 - [SideStore](https://sidestore.io) the app store this project installs
 - [Swift Playgrounds](https://www.apple.com/swift/playgrounds/)  Apple's Swift compiler the app runs in
+- [stossy11](https://github.com/stossy11) StosSign
 
 ## Star History
 
