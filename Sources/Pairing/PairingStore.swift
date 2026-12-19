@@ -1,5 +1,5 @@
 import Foundation
-import RSDCore
+import RSD
 
 struct PairedDeviceInfo: Codable, Equatable {
     var name: String
@@ -8,50 +8,34 @@ struct PairedDeviceInfo: Codable, Equatable {
 }
 
 enum PairingStore {
-    static var directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-
-    static var pairingFileURL: URL { directory.appendingPathComponent("rppairing.plist") }
-    static var deviceInfoURL: URL { directory.appendingPathComponent("device.plist") }
-
-    static var hasPairing: Bool {
-        FileManager.default.fileExists(atPath: pairingFileURL.path) && deviceInfo != nil
+    private static func directory(for destination: InstallationDestination) -> URL {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return destination == .thisDevice ? documents : documents.appendingPathComponent("Other Device")
     }
 
-    static var deviceInfo: PairedDeviceInfo? {
-        guard let data = try? Data(contentsOf: deviceInfoURL) else { return nil }
+    static func pairingFileURL(for destination: InstallationDestination) -> URL {
+        directory(for: destination).appendingPathComponent("rppairing.plist")
+    }
+
+    private static func deviceInfoURL(for destination: InstallationDestination) -> URL {
+        directory(for: destination).appendingPathComponent("device.plist")
+    }
+
+    static func hasPairing(for destination: InstallationDestination) -> Bool {
+        pairedDevice(for: destination) != nil
+    }
+
+    static func pairedDevice(for destination: InstallationDestination) -> PairedDeviceInfo? {
+        guard FileManager.default.fileExists(atPath: pairingFileURL(for: destination).path),
+              let data = try? Data(contentsOf: deviceInfoURL(for: destination)) else { return nil }
         return try? PropertyListDecoder().decode(PairedDeviceInfo.self, from: data)
     }
 
-    static func save(_ device: PairedDevice) throws {
-        let info = PairedDeviceInfo(name: device.name, model: device.model, udid: device.udid)
-        try save(pairingFile: device.pairingFile, info: info)
-    }
-
-    static func save(pairingFile: RPPairingFile, info: PairedDeviceInfo) throws {
-        try pairingFile.write(to: pairingFileURL)
+    static func save(pairingFile: RPPairingFile, info: PairedDeviceInfo, for destination: InstallationDestination) throws {
+        try FileManager.default.createDirectory(at: directory(for: destination), withIntermediateDirectories: true)
+        try pairingFile.write(to: pairingFileURL(for: destination))
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .xml
-        try encoder.encode(info).write(to: deviceInfoURL, options: .atomic)
-    }
-
-    static func loadPairingFile() throws -> RPPairingFile {
-        try RPPairingFile(at: pairingFileURL)
-    }
-
-    static func deviceAltIRK() -> Data? {
-        deviceAltIRK(from: pairingFileURL)
-    }
-
-    static func deviceAltIRK(from url: URL) -> Data? {
-        guard let data = try? Data(contentsOf: url),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-            return nil
-        }
-        return plist["alt_irk"] as? Data
-    }
-
-    static func remove() {
-        try? FileManager.default.removeItem(at: pairingFileURL)
-        try? FileManager.default.removeItem(at: deviceInfoURL)
+        try encoder.encode(info).write(to: deviceInfoURL(for: destination), options: .atomic)
     }
 }

@@ -20,7 +20,7 @@ enum ProvisioningError: LocalizedError {
                 ? "You have reached the maximum number of development certificates for your account"
                 : "You have reached the maximum number of development certificates for your account (from \(owners.joined(separator: ", ")))."
         case .notPaired:
-            "Pair this device first."
+            "Pair the device first."
         }
     }
 }
@@ -78,10 +78,10 @@ struct Provisioner {
         let udids = devices.compactMap { $0["deviceNumber"] as? String }
         log("team has \(devices.count) registered device\(devices.count == 1 ? "" : "s")")
         guard !udids.contains(where: { $0.caseInsensitiveCompare(device.udid) == .orderedSame }) else {
-            log("this device is already registered")
+            log("device is already registered")
             return
         }
-        log("registering this device as \(deviceType == .iPad ? "ipad" : "iphone")")
+        log("registering device as \(deviceType == .iPad ? "ipad" : "iphone")")
 
         var parameters = ["deviceNumber": device.udid, "name": device.name]
         if deviceType == .iPad {
@@ -145,7 +145,9 @@ struct Provisioner {
         log("team has \(certificates.count) certificate\(certificates.count == 1 ? "" : "s"): \(certificates.map { $0.machineName ?? "unnamed" }.joined(separator: ", "))")
         let stored = SigningIdentityStore.load(teamID: team.identifier)
         log(stored == nil ? "no saved signing certificate" : "saved signing certificate found")
-        if let stored, certificates.contains(where: { $0.identifier == stored.certificateID }) {
+        if let stored, stored.isUnreadable {
+            log("saved signing certificate can't be read, replacing it")
+        } else if let stored, certificates.contains(where: { $0.identifier == stored.certificateID }) {
             log("reusing saved signing certificate")
             return stored
         }
@@ -221,9 +223,14 @@ struct Provisioner {
         for url in extensions {
             var info = try InfoPlist(bundle: url)
             guard let original = info.identifier else { throw SigningError.invalidApp }
-            info.values["CFBundleIdentifier"] = original.hasPrefix(rootOriginal + ".")
-                ? rootIdentifier + original.dropFirst(rootOriginal.count)
-                : rootIdentifier + "." + (original.split(separator: ".").last.map(String.init) ?? url.deletingPathExtension().lastPathComponent)
+            let identifier: String
+            if original.hasPrefix("\(rootOriginal).") {
+                identifier = "\(rootIdentifier)\(original.dropFirst(rootOriginal.count))"
+            } else {
+                let last = original.split(separator: ".").last.map(String.init)
+                identifier = "\(rootIdentifier).\(last ?? url.deletingPathExtension().lastPathComponent)"
+            }
+            info.values["CFBundleIdentifier"] = identifier
             if !groups.isEmpty {
                 info.values["ALTAppGroups"] = groups
             }

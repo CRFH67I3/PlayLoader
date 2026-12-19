@@ -1,6 +1,5 @@
 import Foundation
-import RSDCore
-import RSDServices
+import RSD
 
 enum SideStorePairing {
     static let fileName = "ALTPairingFile.mobiledevicepairing"
@@ -19,8 +18,8 @@ enum SideStorePairing {
         return identifier == base || identifier.hasPrefix(base + ".") ? "" : nil
     }
 
-    static func place(on device: RemoteDevice, bundleIdentifier: String, folder: String) async throws {
-        let contents = try Data(contentsOf: PairingStore.pairingFileURL)
+    static func place(_ pairingFile: URL, on device: RemoteDevice, bundleIdentifier: String, folder: String) async throws {
+        let contents = try Data(contentsOf: pairingFile)
         Log.add("starting house arrest", .install)
         let houseArrest = try await device.connect(to: HouseArrestService.self)
         let documents = try await houseArrest.vendDocuments(bundleIdentifier: bundleIdentifier)

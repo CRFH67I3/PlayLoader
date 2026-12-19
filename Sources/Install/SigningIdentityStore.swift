@@ -6,6 +6,12 @@ struct SigningIdentity: Codable {
     var certificateID: String
     var p12: Data
     var password: String
+
+    var isUnreadable: Bool {
+        var items: CFArray?
+        let options = [kSecImportExportPassphrase as String: password] as CFDictionary
+        return SecPKCS12Import(p12 as CFData, options, &items) == errSecAuthFailed
+    }
 }
 
 enum SigningIdentityStore {

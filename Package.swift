@@ -29,7 +29,7 @@ let package = Package(
             ],
             capabilities: [
                 .localNetwork(
-                    purposeString: "PlayLoader pairs with this device and installs apps over the local network.",
+                    purposeString: "PlayLoader pairs with your devices and installs apps over the local network.",
                     bonjourServiceTypes: ["_remotepairing-pairable-host._tcp", "_remotepairing._tcp"]
                 ),
                 .incomingNetworkConnections(),
@@ -39,12 +39,13 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(url: "https://github.com/IntelRyzenYT/swift-rsd", exact: "0.1.0"),
+        .package(url: "https://github.com/alolaxd/swift-rsd", revision: "5939e229ce165e2a3b3a95e9d75faccc08167dcb"),
         .package(url: "https://github.com/weichsel/ZIPFoundation", exact: "0.9.20"),
         .package(url: "https://github.com/PlayLoader/PlayProxy", revision: "12db66bd3b79fc29fa6eaa98d62cda5b9244fdf0"),
-        .package(url: "https://github.com/stossy11/StosSign", exact: "0.0.5"),
-        .package(url: "https://github.com/apple/swift-asn1.git", exact: "1.7.6"),
-        .package(url: "https://github.com/IntelRyzenYT/swift-sock", revision: "88157f86260e4cb273cc1a858c2f3522868e260b")
+        .package(url: "https://github.com/alolaxd/StosSign", revision: "043886f33430ed2e071bdcd418f4cf3fe953d338"),
+        .package(url: "https://github.com/apple/swift-asn1.git", exact: "1.6.0"),
+        .package(url: "https://github.com/alolaxd/swift-sock", revision: "3adec58c79295a5fbb4156a0bc91cd017aa84baa"),
+        .package(url: "https://github.com/alolaxd/MutexBackport", revision: "cf0b39270c8b5f237c1fbd17614ee6fff5180637")
     ],
     targets: [
         .executableTarget(

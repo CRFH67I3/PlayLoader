@@ -7,6 +7,7 @@ extension UTType {
 
 struct PairingStage: View {
     @ObservedObject var pairing: PairingController
+    let destination: InstallationDestination
     let next: () -> Void
     @Environment(\.openURL) private var openURL
 
@@ -21,7 +22,9 @@ struct PairingStage: View {
     }
 
     private var pageMessage: String {
-        if isPairingSupported {
+        if destination == .otherDevice {
+            "Connect both devices to the same Wi-Fi. The other device must be running iOS 27 or later."
+        } else if isPairingSupported {
             "PlayLoader will now fake a computer for pairing. Follow the instructions"
         } else {
             "On-device pairing is not supported on your version! Import a pairing file instead."
@@ -49,20 +52,22 @@ struct PairingStage: View {
                     .buttonStyle(.bordered)
                 Button("Create") { pairing.start() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!isPairingSupported)
+                    .disabled(destination == .thisDevice && !isPairingSupported)
 
             }
 
         case .waiting:
-            WizardPage("Pairing File", subtitle: "Finish pairing in Settings.") {
-                WaitingForSettings()
+            WizardPage("Pairing File", subtitle: destination == .thisDevice ? "Finish pairing in Settings." : "Finish pairing in Settings on the other device.") {
+                WaitingForSettings(destination: destination)
             } buttons: {
                 Button("Cancel") { pairing.cancel() }
                     .buttonStyle(.bordered)
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                if destination == .thisDevice {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
             }
 
         case .importing:
@@ -75,7 +80,7 @@ struct PairingStage: View {
             }
 
         case .paired(let device):
-            WizardPage("Pairing File", subtitle: "This device is paired with PlayLoader.") {
+            WizardPage("Pairing File", subtitle: "\(destination == .thisDevice ? "This" : "The other") device is paired with PlayLoader.") {
                 PairingFileHero(paired: true)
                     .reveal(1)
                 DeviceCard(device: device)
@@ -85,11 +90,11 @@ struct PairingStage: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .reveal(3)
                 }
-                Text("If Developer Mode asks you to restart, restart now.")
+                Text(destination == .thisDevice ? "If Developer Mode asks you to restart, restart now." : "If Developer Mode asks the other device to restart, restart it now.")
                     .foregroundStyle(.secondary)
                     .reveal(4)
                 HStack(spacing: 12) {
-                    ShareLink("Export", item: PairingStore.pairingFileURL)
+                    ShareLink("Export", item: PairingStore.pairingFileURL(for: destination))
                     Button("Create New") { pairing.start() }
                 }
                 .buttonStyle(.bordered)
@@ -130,14 +135,15 @@ private struct PairingFileHero: View {
 }
 
 private struct WaitingForSettings: View {
+    let destination: InstallationDestination
     @State private var pulse = false
-    private let steps = [
-        ("gear", "Open Settings › Privacy & Security"),
+    private var steps: [(String, String)] {[
+        ("gear", destination == .thisDevice ? "Open Settings › Privacy & Security" : "On the other device, open Settings › Privacy & Security"),
         ("hammer", "Tap Developer Mode"),
         ("link", "Tap Pair with PlayLoader"),
         ("lock", "Enter your passcode"),
         ("arrow.uturn.left", "Come back here")
-    ]
+    ]}
 
     var body: some View {
         HStack(spacing: 14) {
@@ -153,7 +159,7 @@ private struct WaitingForSettings: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Waiting for response").font(.headline)
-                Text("This will not work on iOS 26 or lower")
+                Text(destination == .thisDevice ? "This will not work on iOS 26 or lower" : "The other device must be running iOS 27 or later")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }
@@ -180,9 +186,11 @@ private struct WaitingForSettings: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .reveal(3)
-        Text("You can use windowed multitasking mode to keep PlayLoader running if you'd like")
-            .foregroundStyle(.secondary)
-            .reveal(4)
+        if destination == .thisDevice {
+            Text("You can use windowed multitasking mode to keep PlayLoader running if you'd like")
+                .foregroundStyle(.secondary)
+                .reveal(4)
+        }
     }
 }
 

@@ -6,7 +6,7 @@ struct ConnectionStage: View {
     @State private var troubleshooting = false
 
     var body: some View {
-        WizardPage("Confirm Connection", subtitle: "PlayLoader connects to your device through SideStore Wireguard and its loopback proxy.") {
+        WizardPage("Confirm Connection", subtitle: "PlayLoader connects to your device through WireGuard and its loopback proxy.") {
             LoopDiagram(proxy: connection.proxy, tunnel: connection.tunnel, device: connection.device)
                 .reveal(1)
 
