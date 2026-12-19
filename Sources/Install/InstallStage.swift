@@ -6,8 +6,17 @@ struct InstallStage: View {
     @ObservedObject var connection: ConnectionController
     @ObservedObject var pairing: PairingController
     @ObservedObject var account: AccountController
+    @State private var managing = false
 
     var body: some View {
+        content
+            .sheet(isPresented: $managing) {
+                AccountManagerView(manager: account.manager)
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch installer.phase {
         case .idle:
             InstallChooser(installer: installer, connection: connection, pairing: pairing, account: account)
@@ -16,7 +25,7 @@ struct InstallStage: View {
         case .done(let name):
             ResultPage(success: true, title: "Completing Installation", message: "\(name) was installed. Find it on your Home Screen and make sure Developer Mode is on for it to open. Make sure you enable EMProxy in SideStore Settings", action: installer.reset)
         case .failed(let message):
-            ResultPage(success: false, title: "Install Failed", message: message, action: installer.reset)
+            ResultPage(success: false, title: "Install Failed", message: message, action: installer.reset, manage: installer.certificateLimit ? { managing = true } : nil)
         }
     }
 }
@@ -54,6 +63,13 @@ private struct InstallChooser: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
                     .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .reveal(0)
+            }
+
+            if account.isSignedIn {
+                AppIDCounter(manager: account.manager)
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .reveal(0)
             }
 
@@ -252,6 +268,7 @@ private struct ResultPage: View {
     let title: String
     let message: String
     let action: () -> Void
+    var manage: (() -> Void)? = nil
     @State private var shown = false
 
     var body: some View {
@@ -273,6 +290,10 @@ private struct ResultPage: View {
                 .textSelection(.enabled)
                 .reveal(2)
         } buttons: {
+            if let manage {
+                Button("Manage Certificates", action: manage)
+                    .buttonStyle(.bordered)
+            }
             Button(success ? "Install Something Else" : "Try Again", action: action)
                 .buttonStyle(.borderedProminent)
         }

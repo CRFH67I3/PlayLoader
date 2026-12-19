@@ -22,7 +22,7 @@ final class UpdateChecker: ObservableObject {
 
     func check() async {
         state = .checking
-        Log.add("checking for updates, current version \(Self.version)", .update)
+        Log.add("checking for updates, current version \(Self.version)\(Self.isNightly(Self.version) ? " (nightly)" : "")", .update)
         var request = URLRequest(url: Self.latestRelease, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         do {
@@ -59,7 +59,11 @@ final class UpdateChecker: ObservableObject {
             let right = index < rhs.count ? rhs[index] : 0
             if left != right { return left > right }
         }
-        return false
+        return isNightly(current) && !isNightly(candidate)
+    }
+
+    static func isNightly(_ version: String) -> Bool {
+        version.range(of: #"n\d{8}$"#, options: .regularExpression) != nil
     }
 
     private static func numbers(_ version: String) -> [Int] {

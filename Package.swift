@@ -13,7 +13,7 @@ let package = Package(
             name: "PlayLoader",
             targets: ["PlayLoader"],
             bundleIdentifier: "com.playloader.playloader",
-            displayVersion: "0.2.0",
+            displayVersion: "0.3.0",
             bundleVersion: "1",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.teal),
@@ -43,7 +43,8 @@ let package = Package(
         .package(url: "https://github.com/weichsel/ZIPFoundation", exact: "0.9.20"),
         .package(url: "https://github.com/PlayLoader/PlayProxy", revision: "12db66bd3b79fc29fa6eaa98d62cda5b9244fdf0"),
         .package(url: "https://github.com/stossy11/StosSign", exact: "0.0.5"),
-        .package(url: "https://github.com/apple/swift-asn1.git", exact: "1.7.6")
+        .package(url: "https://github.com/apple/swift-asn1.git", exact: "1.7.6"),
+        .package(url: "https://github.com/IntelRyzenYT/swift-sock", revision: "88157f86260e4cb273cc1a858c2f3522868e260b")
     ],
     targets: [
         .executableTarget(

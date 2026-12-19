@@ -23,6 +23,7 @@ final class AccountController: ObservableObject {
     @Published private(set) var cooldownUntil: Date?
 
     private let pool = AnisettePool()
+    private(set) lazy var manager = AccountManager(account: self)
     private var codeReply: ((String?) -> Void)?
     private var restored = false
 
@@ -128,6 +129,7 @@ final class AccountController: ObservableObject {
         codeReply?(nil)
         codeReply = nil
         SessionStore.clear()
+        manager.reset()
         error = nil
         phase = .signedOut
     }
@@ -135,12 +137,13 @@ final class AccountController: ObservableObject {
     func sessionExpired() {
         Log.add("session expired, cleared saved sign-in", .account)
         SessionStore.clear()
+        manager.reset()
         phase = .signedOut
         error = "Your sign-in expired. Sign in again."
     }
 
     func provisioner() async throws -> Provisioner? {
-        guard isSignedIn, var saved = SessionStore.load() else {
+        guard isSignedIn, SessionStore.load() != nil else {
             Log.add("not signed in, skipping signing", .account)
             return nil
         }
@@ -148,6 +151,16 @@ final class AccountController: ObservableObject {
             Log.add("no paired device info", .account)
             throw ProvisioningError.notPaired
         }
+        let (team, session) = try await signingTeam()
+        return Provisioner(team: team, session: session, device: device, anisette: pool)
+    }
+
+    func refreshAnisette(_ session: AppleAPISession) async throws {
+        session.anisetteData = try await pool.fetch()
+    }
+
+    func signingTeam() async throws -> (Team, AppleAPISession) {
+        guard isSignedIn, var saved = SessionStore.load() else { throw AccountError.sessionExpired }
         let session = AppleAPISession(dsid: saved.dsid, authToken: saved.authToken, anisetteData: try await pool.fetch())
         let teams: [Team]
         do {
@@ -167,7 +180,7 @@ final class AccountController: ObservableObject {
             saved.teamName = team.name
             SessionStore.save(saved)
         }
-        return Provisioner(team: team, session: session, device: device, anisette: pool)
+        return (team, session)
     }
 
     private static let expiredCodes: Set<Int> = [-20101, -22406, -22407, 1100]
