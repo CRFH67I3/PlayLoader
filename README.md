@@ -28,6 +28,9 @@
   <a href="https://discord.gg/aw22kGBmmC">
     <img src="https://img.shields.io/discord/1580066012450000948?style=for-the-badge&logo=discord&color=5865F2"/>
   </a>
+  <a href="https://playloader.app">
+    <img src="https://img.shields.io/badge/website-.app-30b0c7?style=for-the-badge"/>
+  </a>
 </div>
 
 <p align="center">
