@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">PlayLoader</h1>
-<p align="center">Install SideStore through a Swift Playgrounds app with NO computer!</p>
+<p align="center">Sideloading through a Swift Playgrounds app!</p>
 
 <div align="center">
   <a href="https://github.com/PlayLoader/PlayLoader/releases/latest">
@@ -39,7 +39,7 @@
 
 ## What is this?
 
-PlayLoader is a Swift Playgrounds app that lets you install [SideStore](https://sidestore.io) on your iPhone or iPad. It takes advantage of Swift Playgrounds' ability to run code on-device to handle the installation process without needing a Mac or PC.
+PlayLoader is a fully on device sideloader that can install any .ipa file or directly install [SideStore](https://sidestore.io) on your iPad. It takes advantage of Swift Playgrounds' ability to run code on-device to handle the installation process without needing a Mac or PC.
 
 ## Requirements
 
@@ -65,10 +65,8 @@ Swift Playgrounds can build and run real apps right on an iPad, but only from Sw
 2. [Download WireGuard](https://apps.apple.com/us/app/wireguard/id1441195209) and the [SideStore .conf file](https://github.com/SideStore/SideStore/releases/download/0.1.1/SideStore.conf) (required for sign in and SideStore installation)
 3. Import the .conf file into WireGuard and start the VPN
 4. Open the app in Swift Playgrounds
-5. Run the app to install SideStore
+5. Run the app to install your app
 6. Follow the on-screen instructions
-
-**Once installed, you will be able to use full SideStore whenever!**
 
 ## Credits
 
