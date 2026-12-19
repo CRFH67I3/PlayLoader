@@ -1,6 +1,7 @@
 import SwiftUI
 
-enum SetupStage: Int, CaseIterable {
+enum SetupStage: CaseIterable {
+    case destination
     case connection
     case pairing
     case account
@@ -9,6 +10,7 @@ enum SetupStage: Int, CaseIterable {
 
 struct RootView: View {
     @State private var stage: SetupStage?
+    @State private var destination = InstallationDestination.suggested
     @State private var forward = true
     @StateObject private var connection = ConnectionController()
     @StateObject private var pairing = PairingController()
@@ -18,21 +20,27 @@ struct RootView: View {
     @State private var showingAdvanced = false
     @Environment(\.scenePhase) private var scenePhase
 
+    private var stages: [SetupStage] {
+        SetupStage.allCases.filter { $0 != .connection || destination == .thisDevice }
+    }
+
     var body: some View {
         ZStack {
             Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
             Group {
                 switch stage {
                 case nil:
-                    WelcomePage { go(to: .connection) }
+                    WelcomePage(stepCount: stages.count + 1, start: next)
+                case .destination:
+                    DestinationStage(destination: $destination, next: next)
                 case .connection:
-                    ConnectionStage(connection: connection, next: { go(to: .pairing) })
+                    ConnectionStage(connection: connection, next: next)
                 case .pairing:
-                    PairingStage(pairing: pairing, next: { go(to: .account) })
+                    PairingStage(pairing: pairing, destination: destination, next: next)
                 case .account:
-                    AccountStage(account: account, next: { go(to: .install) })
+                    AccountStage(account: account, next: next)
                 case .install:
-                    InstallStage(installer: installer, connection: connection, pairing: pairing, account: account)
+                    InstallStage(destination: destination, installer: installer, connection: connection, pairing: pairing, account: account)
                 }
             }
             .id(stage)
@@ -40,7 +48,7 @@ struct RootView: View {
                 insertion: .move(edge: forward ? .trailing : .leading),
                 removal: .move(edge: forward ? .leading : .trailing)
             ))
-            .environment(\.wizardStep, stage.map { WizardStep(number: $0.rawValue + 2, count: SetupStage.allCases.count + 1) })
+            .environment(\.wizardStep, stage.flatMap(stages.firstIndex).map { WizardStep(number: $0 + 2, count: stages.count + 1) })
             .environment(\.wizardBack, stage == nil ? nil : back)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -65,19 +73,26 @@ struct RootView: View {
             AdvancedView(updates: updates)
         }
         .task { await updates.check() }
+        .onChange(of: destination) { _, destination in
+            Log.add("destination \(destination)", .app)
+            pairing.select(destination)
+            if !installer.isRunning { installer.reset() }
+        }
         .onAppear { Log.add("root view appeared", .app) }
         .onChange(of: scenePhase) { _, phase in
             Log.add("scene phase \(String(describing: phase))", .app)
         }
     }
 
-    private func go(to next: SetupStage) {
-        move(to: next, forward: true)
+    private func next() {
+        let index = stage.flatMap(stages.firstIndex).map { $0 + 1 } ?? 0
+        guard index < stages.count else { return }
+        move(to: stages[index], forward: true)
     }
 
     private func back() {
-        guard let stage else { return }
-        move(to: SetupStage(rawValue: stage.rawValue - 1), forward: false)
+        guard let index = stage.flatMap(stages.firstIndex) else { return }
+        move(to: index > 0 ? stages[index - 1] : nil, forward: false)
     }
 
     private func move(to target: SetupStage?, forward: Bool) {
@@ -90,16 +105,18 @@ struct RootView: View {
 }
 
 private struct WelcomePage: View {
+    let stepCount: Int
     let start: () -> Void
     private let welcomeSteps = [
+        ("ipad.and.iphone", "Choose where to install"),
         ("network", "Check that WireGuard and PlayProxy are working"),
         ("doc.badge.gearshape", "Create a pairing file"),
         ("person.crop.circle", "Sign in with your Apple ID"),
-        ("arrow.down.app", "Install SideStore")
+        ("arrow.down.app", "Install your app")
     ]
 
     var body: some View {
-        WizardPage("Welcome to PlayLoader", subtitle: "This will install SideStore on this device.") {
+        WizardPage("Welcome to PlayLoader", subtitle: "This will install your chosen app on your chosen device") {
             Text("This will:")
                 .font(.headline)
                 .reveal(1)
@@ -125,6 +142,6 @@ private struct WelcomePage: View {
             Button("Set Up", action: start)
                 .buttonStyle(.borderedProminent)
         }
-        .environment(\.wizardStep, WizardStep(number: 1, count: SetupStage.allCases.count + 1))
+        .environment(\.wizardStep, WizardStep(number: 1, count: stepCount))
     }
 }

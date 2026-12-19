@@ -1,12 +1,11 @@
 import Foundation
-import RSDCore
-import RSDServices
+import RSD
 import ZIPFoundation
 
 enum AppInstallerError: LocalizedError {
     case noApp
     case notSigned
-    case uploadStalled(String)
+    case uploadStalled(String, InstallationDestination)
 
     var errorDescription: String? {
         switch self {
@@ -14,8 +13,10 @@ enum AppInstallerError: LocalizedError {
             "This is not an .ipa file"
         case .notSigned:
             "You need to sign in to install this app"
-        case .uploadStalled(let file):
+        case .uploadStalled(let file, .thisDevice):
             "The upload stopped responding at \(file). Turn the VPN off and on, then try again."
+        case .uploadStalled(let file, .otherDevice):
+            "The upload stopped responding at \(file). Keep both devices unlocked and on the same Wi-Fi, then try again."
         }
     }
 }
@@ -47,9 +48,10 @@ struct InstallProgress: Equatable {
 enum AppInstaller {
     static func install(
         ipa: URL,
+        to destination: InstallationDestination,
         provisioner: Provisioner?,
         progress: @escaping @MainActor (InstallProgress) -> Void
-    ) async throws {
+    ) async throws -> Bool {
         let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: workspace) }
 
@@ -59,8 +61,8 @@ enum AppInstaller {
         try FileManager.default.unzipItem(at: ipa, to: workspace)
         let app = try findApp(in: workspace)
         Log.add("found \(app.lastPathComponent), bundle id \(bundleIdentifier(of: app) ?? "missing")", .install)
-        let signed = isSigned(app, for: PairingStore.deviceInfo?.udid)
-        Log.add(signed ? "app is already signed for this device" : "app needs signing", .install)
+        let signed = isSigned(app, for: PairingStore.pairedDevice(for: destination)?.udid)
+        Log.add(signed ? "app is already signed for the device" : "app needs signing", .install)
         if !signed {
             guard let provisioner else {
                 Log.add("app needs signing but nobody is signed in", .install)
@@ -73,7 +75,7 @@ enum AppInstaller {
         }
 
         await progress(InstallProgress(step: .upload, fraction: 0, detail: "Connecting"))
-        let device = try await DeviceConnection.open()
+        let device = try await DeviceConnection.open(destination)
 
         let files = try files(in: app)
         let total = max(1, files.reduce(0) { $0 + $1.size })
@@ -110,9 +112,9 @@ enum AppInstaller {
                 let handle = try await afc.openFile(at: path, mode: .writeOnly)
                 for start in stride(from: contents.startIndex, to: contents.endIndex, by: writeChunk) {
                     let piece = contents.subdata(in: start..<min(start + writeChunk, contents.endIndex))
-                    try await withTimeout(file.relativePath) { try await handle.write(piece) }
+                    try await withTimeout(file.relativePath, destination) { try await handle.write(piece) }
                 }
-                try await withTimeout(file.relativePath) { try await handle.close() }
+                try await withTimeout(file.relativePath, destination) { try await handle.close() }
             } catch {
                 Log.add("upload failed at \(file.relativePath): \(Log.describe(error))", .install)
                 throw error
@@ -137,10 +139,11 @@ enum AppInstaller {
         }
         Log.add("installation proxy finished", .install)
 
-        if let folder = SideStorePairing.documentsFolder(for: app), let identifier = bundleIdentifier(of: app) {
+        let sideStoreFolder = SideStorePairing.documentsFolder(for: app)
+        if let folder = sideStoreFolder, let identifier = bundleIdentifier(of: app) {
             Log.add("placing pairing file for SideStore in Documents/\(folder)", .install)
             do {
-                try await SideStorePairing.place(on: device, bundleIdentifier: identifier, folder: folder)
+                try await SideStorePairing.place(PairingStore.pairingFileURL(for: destination), on: device, bundleIdentifier: identifier, folder: folder)
                 Log.add("pairing file placed", .install)
             } catch {
                 Log.add("pairing file not placed: \(Log.describe(error))", .install)
@@ -149,6 +152,7 @@ enum AppInstaller {
             Log.add("not SideStore, skipping pairing file", .install)
         }
         await progress(InstallProgress(step: .install, fraction: 1))
+        return sideStoreFolder != nil
     }
 
     private static func bundleIdentifier(of app: URL) -> String? {
@@ -215,7 +219,7 @@ enum AppInstaller {
 private let writeChunk = 1024 * 1024
 private let writeTimeout: Duration = .seconds(30)
 
-private func withTimeout(_ file: String, _ operation: @escaping @Sendable () async throws -> Void) async throws {
+private func withTimeout(_ file: String, _ destination: InstallationDestination, _ operation: @escaping @Sendable () async throws -> Void) async throws {
     let gate = TimeoutGate()
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
         gate.continuation = continuation
@@ -229,7 +233,7 @@ private func withTimeout(_ file: String, _ operation: @escaping @Sendable () asy
         }
         Task {
             try? await Task.sleep(for: writeTimeout)
-            if gate.finish(.failure(AppInstallerError.uploadStalled(file))) {
+            if gate.finish(.failure(AppInstallerError.uploadStalled(file, destination))) {
                 Log.add("write timed out after \(writeTimeout) at \(file)", .install)
                 work.cancel()
             }

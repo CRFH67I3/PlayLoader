@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct InstallStage: View {
+    let destination: InstallationDestination
     @ObservedObject var installer: InstallController
     @ObservedObject var connection: ConnectionController
     @ObservedObject var pairing: PairingController
@@ -19,15 +20,23 @@ struct InstallStage: View {
     private var content: some View {
         switch installer.phase {
         case .idle:
-            InstallChooser(installer: installer, connection: connection, pairing: pairing, account: account)
+            InstallChooser(destination: destination, installer: installer, connection: connection, pairing: pairing, account: account)
         case .running(let source, let progress):
             InstallProgressPage(source: source, progress: progress, cancel: installer.cancel)
-        case .done(let name):
-            ResultPage(success: true, title: "Completing Installation", message: "\(name) was installed. Find it on your Home Screen and make sure Developer Mode is on for it to open. Make sure you enable EMProxy in SideStore Settings", action: installer.reset)
+        case .done(let app):
+            ResultPage(success: true, title: "Completing Installation", message: message(for: app), action: installer.reset)
         case .failed(let message):
             ResultPage(success: false, title: "Install Failed", message: message, action: installer.reset, manage: installer.certificateLimit ? { managing = true } : nil)
         }
     }
+}
+
+private func message(for app: InstalledApp) -> String {
+    let screen = app.destination == .thisDevice ? "your" : "the other device's"
+    let installed = "\(app.name) was installed. Find it on \(screen) Home Screen and make sure Developer Mode is on for it to open."
+    return installed + " " + (app.isSideStore
+        ? "Make sure you enable EMProxy in SideStore Settings"
+        : "If you used a free Apple ID, it stops opening after 7 days. Install it again to keep using it")
 }
 
 private enum Choice: Hashable {
@@ -36,6 +45,7 @@ private enum Choice: Hashable {
 }
 
 private struct InstallChooser: View {
+    let destination: InstallationDestination
     @ObservedObject var installer: InstallController
     @ObservedObject var connection: ConnectionController
     @ObservedObject var pairing: PairingController
@@ -46,7 +56,8 @@ private struct InstallChooser: View {
     @State private var importing = false
     @FocusState private var focus: Int?
 
-    private var ready: Bool { connection.isReady && pairing.isPaired }
+    private var needsTunnel: Bool { destination == .thisDevice }
+    private var ready: Bool { pairing.isPaired && (connection.isReady || !needsTunnel) }
 
     private var source: InstallSource? {
         switch choice {
@@ -73,34 +84,12 @@ private struct InstallChooser: View {
                     .reveal(0)
             }
 
-            VStack(spacing: 12) {
-                ForEach(Array(NightlySource.allCases.enumerated()), id: \.element) { index, nightly in
-                    OptionTile(
-                        symbol: nightly == .sideStore ? "shippingbox.fill" : "square.stack.3d.up.fill",
-                        title: nightly.title,
-                        detail: detail(for: nightly),
-                        selected: choice == .nightly(nightly)
-                    ) {
-                        choice = .nightly(nightly)
-                    }
-                    .reveal(index + 1)
-                }
-                OptionTile(symbol: "doc.badge.plus", title: "Custom IPA", detail: "From a link or the Files app", selected: choice == .custom) {
-                    choice = .custom
-                }
-                .reveal(3)
+            OptionTile(symbol: "doc.badge.plus", title: "IPA File", detail: "From the Files app or a link", selected: choice == .custom) {
+                choice = .custom
             }
+            .reveal(1)
 
             if choice == .custom {
-                CapsuleField(placeholder: "https://example.com/App.ipa", text: $link, field: 0, focus: $focus, pasteable: true)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onChange(of: link) { _, _ in file = nil }
-                if !link.isEmpty && file == nil && CustomIPA.url(from: link) == nil {
-                    ErrorText(text: "Enter a full http or https link")
-                }
                 HStack(spacing: 12) {
                     Button("Choose File…") { importing = true }
                         .buttonStyle(.bordered)
@@ -111,12 +100,41 @@ private struct InstallChooser: View {
                             .truncationMode(.middle)
                     }
                 }
+                CapsuleField(placeholder: "https://example.com/App.ipa", text: $link, field: 0, focus: $focus, pasteable: true)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onChange(of: link) { _, link in
+                        if !link.isEmpty { file = nil }
+                    }
+                if !link.isEmpty && file == nil && CustomIPA.url(from: link) == nil {
+                    ErrorText(text: "Enter a full http or https link")
+                }
                 Text("Unsigned IPAs are signed with your Apple ID")
                     .foregroundStyle(.secondary)
             }
+
+            Text("Or install one of these")
+                .font(.headline)
+                .reveal(2)
+
+            VStack(spacing: 12) {
+                ForEach(Array(NightlySource.allCases.enumerated()), id: \.element) { index, nightly in
+                    OptionTile(
+                        symbol: nightly == .sideStore ? "shippingbox.fill" : "square.stack.3d.up.fill",
+                        title: nightly.title,
+                        detail: detail(for: nightly),
+                        selected: choice == .nightly(nightly)
+                    ) {
+                        choice = .nightly(nightly)
+                    }
+                    .reveal(index + 3)
+                }
+            }
         } buttons: {
             Button("Install") {
-                if let source { installer.install(source, account: account) }
+                if let source { installer.install(source, to: destination, account: account) }
             }
             .buttonStyle(.borderedProminent)
             .disabled(!ready || source == nil)
@@ -124,7 +142,7 @@ private struct InstallChooser: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: choice)
         .onAppear {
             installer.loadBuilds()
-            if !connection.isReady && !connection.running { connection.check() }
+            if needsTunnel && !connection.isReady && !connection.running { connection.check() }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .zip, .zip]) { result in
             if case .success(let url) = result {
@@ -135,7 +153,7 @@ private struct InstallChooser: View {
     }
 
     private var readiness: String {
-        if !pairing.isPaired { return "Create a pairing file first (step 3)" }
+        if !pairing.isPaired { return "Create a pairing file first" }
         if connection.running { return "Checking the connection…" }
         return "Connection error"
     }

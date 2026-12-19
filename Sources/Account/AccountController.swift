@@ -142,12 +142,12 @@ final class AccountController: ObservableObject {
         error = "Your sign-in expired. Sign in again."
     }
 
-    func provisioner() async throws -> Provisioner? {
+    func provisioner(for destination: InstallationDestination) async throws -> Provisioner? {
         guard isSignedIn, SessionStore.load() != nil else {
             Log.add("not signed in, skipping signing", .account)
             return nil
         }
-        guard let device = PairingStore.deviceInfo else {
+        guard let device = PairingStore.pairedDevice(for: destination) else {
             Log.add("no paired device info", .account)
             throw ProvisioningError.notPaired
         }
