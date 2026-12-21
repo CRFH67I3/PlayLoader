@@ -32,7 +32,7 @@ struct DestinationStage: View {
 
                 DestinationRow(
                     title: "On Another Device",
-                    detail: "Use this device to install on an iPhone or iPad with iOS 27 or later (This device can work on any iOS version from iOS 17.4+)",
+                    detail: "Use this device to install on an iPhone or iPad with iOS 27 or later (This device can work on any iOS version from iOS 18+)",
                     systemImage: "ipad.and.iphone",
                     isSelected: destination == .otherDevice
                 ) {

@@ -32,8 +32,8 @@ final class ConnectionController: ObservableObject {
         Task {
             let proxyOK = await ConnectionCheck.startProxy()
             try? await Task.sleep(for: .milliseconds(350))
-            proxy = proxyOK ? .passed("127.0.0.1:51820") : .failed
-            Log.add("playproxy \(proxyOK ? "running on 127.0.0.1:51820" : "failed to start")", .connection)
+            proxy = proxyOK ? .passed(ConnectionCheck.proxyAddress) : .failed
+            Log.add(proxyOK ? "playproxy running on \(ConnectionCheck.proxyAddress)" : "playproxy failed to start", .connection)
 
             tunnel = .checking
             let address = await Task.detached { ConnectionCheck.tunnelAddress() }.value

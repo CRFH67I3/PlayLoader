@@ -13,7 +13,7 @@ The app has to build inside Swift Playgrounds, so:
 - Only Swift. No C, C++, Objective-C, Rust, C headers or prebuilt binaries
 - Every dependency must also be pure Swift
 - Pin dependencies with `exact:` or `revision:`, never version ranges
-- Keep the minimum at iOS 17.4 unless the maintainers decide otherwise
+- Keep the minimum at iOS 18.0 unless the maintainers decide otherwise
 - `Package.swift` uses `AppleProductTypes`, so don't turn it into a plain library package
 - `swift build` won't work because `AppleProductTypes` only exists in Swift Playgrounds and Xcode. Use `xcodebuild` instead
 

@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import StosSign
 import StosSign_Anisette
 
@@ -129,7 +128,7 @@ actor AnisettePool {
         Log.add("anisette from \(url.host ?? server), identity \(stored == nil ? "new" : "stored")", .account)
         let response: AnisetteResponse
         do {
-            response = try await withTimeout(timeout) {
+            response = try await withTimeout(.seconds(timeout), orThrow: AnisettePoolError.timedOut) {
                 try await AnisetteManager().getAnisetteData(anisetteURL: url, identifier: stored?.identifier, adiPb: stored?.adiPb)
             }
         } catch {
@@ -160,66 +159,20 @@ actor AnisettePool {
     }
 }
 
-private func withTimeout<T>(_ seconds: TimeInterval, _ operation: @escaping () async throws -> T) async throws -> T {
-    let gate = Gate()
-    return try await withCheckedThrowingContinuation { continuation in
-        Task {
-            do {
-                let value = try await operation()
-                if gate.open() { continuation.resume(returning: value) }
-            } catch {
-                if gate.open() { continuation.resume(throwing: error) }
-            }
-        }
-        Task {
-            try? await Task.sleep(for: .seconds(seconds))
-            if gate.open() { continuation.resume(throwing: AnisettePoolError.timedOut) }
-        }
-    }
-}
-
-private final class Gate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var opened = false
-
-    func open() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if opened { return false }
-        opened = true
-        return true
-    }
-}
-
 private struct AnisetteIdentity: Codable {
     var identifier: String
     var adiPb: String
 }
 
 private enum AnisetteIdentityStore {
-    private static let query: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword,
-        kSecAttrService: "com.playloader.playloader.anisette",
-        kSecAttrAccount: "identity"
-    ]
+    private static let service = "com.playloader.playloader.anisette"
 
     static func load() -> AnisetteIdentity? {
-        var search = query
-        search[kSecReturnData] = true
-        search[kSecMatchLimit] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
-            return nil
-        }
-        return try? JSONDecoder().decode(AnisetteIdentity.self, from: data)
+        Keychain.load(service, "identity").flatMap { try? JSONDecoder().decode(AnisetteIdentity.self, from: $0) }
     }
 
     static func save(_ identity: AnisetteIdentity) {
         guard let data = try? JSONEncoder().encode(identity) else { return }
-        SecItemDelete(query as CFDictionary)
-        var item = query
-        item[kSecValueData] = data
-        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        Keychain.save(data, service, "identity")
     }
 }

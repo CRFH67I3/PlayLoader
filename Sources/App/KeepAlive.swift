@@ -79,7 +79,7 @@ final class KeepAlive {
             try engine.start()
             player.play()
         } catch {
-            print("KeepAlive: \(error.localizedDescription)")
+            Log.add("keep alive failed: \(Log.describe(error))", .app)
         }
     }
 
@@ -90,13 +90,13 @@ final class KeepAlive {
             if !engine.isRunning { try engine.start() }
             player.play()
         } catch {
-            print("KeepAlive: \(error.localizedDescription)")
+            Log.add("keep alive failed: \(Log.describe(error))", .app)
         }
     }
 
     private func beginBackgroundTask() {
         endBackgroundTask()
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "PlayPair") { [weak self] in
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "PlayLoader") { [weak self] in
             Task { @MainActor in self?.endBackgroundTask() }
         }
     }

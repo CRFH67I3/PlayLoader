@@ -20,7 +20,7 @@
   </a>
   <br>
   <a href="https://www.apple.com/ipados/">
-    <img src="https://img.shields.io/badge/iPadOS-17.4%2B-black?style=for-the-badge&logo=apple"/>
+    <img src="https://img.shields.io/badge/iPadOS-18%2B-black?style=for-the-badge&logo=apple"/>
   </a>
   <a href="https://github.com/PlayLoader/PlayLoader/stargazers">
     <img src="https://img.shields.io/github/stars/PlayLoader/PlayLoader?style=for-the-badge"/>
@@ -46,7 +46,7 @@ PlayLoader is a fully on device sideloader that can install any .ipa file or dir
 
 - An iPad with Swift Playgrounds
 - To install on the same iPad: iPadOS 27 or later (older versions need a pairing file made on a computer)
-- To install on another iPhone or iPad: iPadOS 17.4 or later on this iPad and iOS 27 or later on the other device
+- To install on another iPhone or iPad: iPadOS 18 or later on this iPad and iOS 27 or later on the other device
 
 ## How did we do this?
 

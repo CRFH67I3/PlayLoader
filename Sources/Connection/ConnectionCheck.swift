@@ -82,16 +82,3 @@ enum ConnectionCheck {
         }
     }
 }
-
-final class Once: @unchecked Sendable {
-    private let lock = NSLock()
-    private var done = false
-
-    func run(_ body: () -> Void) {
-        let shouldRun = lock.withLock {
-            defer { done = true }
-            return !done
-        }
-        if shouldRun { body() }
-    }
-}

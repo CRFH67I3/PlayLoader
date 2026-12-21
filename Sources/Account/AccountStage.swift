@@ -31,10 +31,6 @@ private struct LoginView: View {
 
     private var working: Bool { account.phase == .working }
 
-    private func coolingDown(at now: Date) -> Bool {
-        account.cooldownUntil.map { $0 > now } ?? false
-    }
-
     var body: some View {
         WizardPage("Login with Apple ID", subtitle: "Used to create a free dev team for app installation.") {
             VStack(spacing: 12) {
@@ -75,12 +71,6 @@ private struct LoginView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .reveal(3)
 
-            if account.cooldownUntil != nil {
-                Text("Try again kater")
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
             if let error = account.error {
                 ErrorText(text: error)
             }
@@ -96,20 +86,11 @@ private struct LoginView: View {
             .font(.callout)
             .foregroundStyle(.secondary)
         } buttons: {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let waiting = coolingDown(at: context.date)
-                Button(action: signIn) {
-                    if working {
-                        ProgressView()
-                    } else if waiting, let until = account.cooldownUntil {
-                        Text("Wait \(Int(until.timeIntervalSince(context.date).rounded(.up)))s")
-                    } else {
-                        Text("Log In")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(working || waiting || appleID.isEmpty || password.isEmpty)
+            Button(action: signIn) {
+                if working { ProgressView() } else { Text("Log In") }
             }
+            .buttonStyle(.borderedProminent)
+            .disabled(working || appleID.isEmpty || password.isEmpty)
         }
         .sheet(isPresented: $choosingServer) {
             AnisettePicker(account: account)
@@ -121,7 +102,7 @@ private struct LoginView: View {
     }
 
     private func signIn() {
-        guard !appleID.isEmpty, !password.isEmpty, !working, !coolingDown(at: .now) else { return }
+        guard !appleID.isEmpty, !password.isEmpty, !working else { return }
         focus = nil
         account.signIn(appleID: appleID.trimmingCharacters(in: .whitespaces), password: password)
         password = ""

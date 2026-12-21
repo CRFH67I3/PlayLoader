@@ -22,6 +22,7 @@ final class AccountManager: ObservableObject {
     private unowned let account: AccountController
     private var team: Team?
     private var session: AppleAPISession?
+    private var loading: Task<Void, Never>?
 
     init(account: AccountController) {
         self.account = account
@@ -49,7 +50,16 @@ final class AccountManager: ObservableObject {
     }
 
     func load() async {
-        guard state != .loading else { return }
+        if loading == nil {
+            loading = Task {
+                await fetch()
+                loading = nil
+            }
+        }
+        await loading?.value
+    }
+
+    private func fetch() async {
         state = .loading
         Log.add("loading certificates and app ids", .account)
         do {

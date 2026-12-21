@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import StosSign
 
 enum AccountError: Error {
@@ -20,14 +19,11 @@ final class AccountController: ObservableObject {
     @Published private(set) var anisetteServer: String
     @Published private(set) var anisetteServers: [String] = AnisettePool.builtIn
     @Published private(set) var anisetteSelection: String?
-    @Published private(set) var cooldownUntil: Date?
 
     private let pool = AnisettePool()
     private(set) lazy var manager = AccountManager(account: self)
     private var codeReply: ((String?) -> Void)?
     private var restored = false
-
-    static let cooldown: TimeInterval = 120
 
     init() {
         anisetteServer = AnisettePool.builtIn[0]
@@ -71,7 +67,6 @@ final class AccountController: ObservableObject {
     }
 
     func signIn(appleID: String, password: String) {
-        if let cooldownUntil, cooldownUntil > .now { return }
         error = nil
         phase = .working
         Log.add("sign in started", .account)
@@ -83,8 +78,8 @@ final class AccountController: ObservableObject {
                     appleID: appleID,
                     password: password,
                     anisetteData: anisette,
-                    verificationHandler: { [weak self] reply in
-                        await self?.askForCode(reply)
+                    verificationHandler: { reply in
+                        self.askForCode(reply)
                     }
                 )
                 var saved = SavedSession(appleID: appleID, dsid: session.dsid, authToken: session.authToken, account: account)
@@ -102,7 +97,7 @@ final class AccountController: ObservableObject {
             } catch {
                 Log.add("sign in failed: \(Log.describe(error))", .account)
                 codeReply = nil
-                handle(error)
+                self.error = Self.describe(error)
                 phase = .signedOut
             }
             await syncAnisette()
@@ -185,18 +180,6 @@ final class AccountController: ObservableObject {
 
     private static let expiredCodes: Set<Int> = [-20101, -22406, -22407, 1100]
 
-    private func handle(_ error: Error) {
-        self.error = Self.describe(error)
-        switch error {
-        case AppleAPIError.accountLocked:
-            cooldownUntil = Date.now.addingTimeInterval(Self.cooldown)
-        case AppleAPIError.customError(let code, _) where code != 0:
-            cooldownUntil = Date.now.addingTimeInterval(Self.cooldown)
-        default:
-            break
-        }
-    }
-
     nonisolated static func describe(_ error: Error) -> String {
         switch error {
         case AppleAPIError.incorrectCredentials:
@@ -226,33 +209,18 @@ struct SavedSession: Codable {
 }
 
 enum SessionStore {
-    private static let query: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword,
-        kSecAttrService: "com.playloader.playloader.session",
-        kSecAttrAccount: "apple"
-    ]
+    private static let service = "com.playloader.playloader.session"
 
     static func load() -> SavedSession? {
-        var search = query
-        search[kSecReturnData] = true
-        search[kSecMatchLimit] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
-            return nil
-        }
-        return try? JSONDecoder().decode(SavedSession.self, from: data)
+        Keychain.load(service, "apple").flatMap { try? JSONDecoder().decode(SavedSession.self, from: $0) }
     }
 
     static func save(_ session: SavedSession) {
         guard let data = try? JSONEncoder().encode(session) else { return }
-        SecItemDelete(query as CFDictionary)
-        var item = query
-        item[kSecValueData] = data
-        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        Keychain.save(data, service, "apple")
     }
 
     static func clear() {
-        SecItemDelete(query as CFDictionary)
+        Keychain.remove(service, "apple")
     }
 }

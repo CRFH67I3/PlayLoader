@@ -6,7 +6,7 @@ import AppleProductTypes
 let package = Package(
     name: "PlayLoader",
     platforms: [
-        .iOS("17.4")
+        .iOS("18.0")
     ],
     products: [
         .iOSApplication(
@@ -39,13 +39,10 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(url: "https://github.com/alolaxd/swift-rsd", revision: "5939e229ce165e2a3b3a95e9d75faccc08167dcb"),
-        .package(url: "https://github.com/weichsel/ZIPFoundation", exact: "0.9.20"),
-        .package(url: "https://github.com/PlayLoader/PlayProxy", revision: "12db66bd3b79fc29fa6eaa98d62cda5b9244fdf0"),
-        .package(url: "https://github.com/alolaxd/StosSign", revision: "043886f33430ed2e071bdcd418f4cf3fe953d338"),
-        .package(url: "https://github.com/apple/swift-asn1.git", exact: "1.6.0"),
-        .package(url: "https://github.com/alolaxd/swift-sock", revision: "3adec58c79295a5fbb4156a0bc91cd017aa84baa"),
-        .package(url: "https://github.com/alolaxd/MutexBackport", revision: "cf0b39270c8b5f237c1fbd17614ee6fff5180637")
+        .package(url: "https://github.com/IntelRyzenYT/swift-rsd", exact: "0.1.2"),
+        .package(url: "https://github.com/weichsel/ZIPFoundation", exact: "0.9.21"),
+        .package(url: "https://github.com/PlayLoader/PlayProxy", revision: "d9ed1e40551d1aed6fcf96032707bd6e7b9735db"),
+        .package(url: "https://github.com/stossy11/StosSign", exact: "0.0.7")
     ],
     targets: [
         .executableTarget(

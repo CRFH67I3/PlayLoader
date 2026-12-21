@@ -4,16 +4,11 @@ import RSD
 enum SideStorePairing {
     static let fileName = "ALTPairingFile.mobiledevicepairing"
 
-    static func documentsFolder(for app: URL) -> String? {
-        let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: app.appendingPathComponent("Frameworks/SideStoreApp.framework").path) {
+    static func documentsFolder(for app: URL, identifier: String?) -> String? {
+        if FileManager.default.fileExists(atPath: app.appendingPathComponent("Frameworks/SideStoreApp.framework").path) {
             return "SideStore/Documents"
         }
-        guard let data = try? Data(contentsOf: app.appendingPathComponent("Info.plist")),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let identifier = plist["CFBundleIdentifier"] as? String else {
-            return nil
-        }
+        guard let identifier else { return nil }
         let base = "com.SideStore.SideStore"
         return identifier == base || identifier.hasPrefix(base + ".") ? "" : nil
     }
@@ -28,7 +23,7 @@ enum SideStorePairing {
 
         var path = "/Documents"
         for component in folder.split(separator: "/") {
-            path += path.isEmpty ? String(component) : "/" + component
+            path += "/\(component)"
             try? await documents.makeDirectory(at: path)
         }
         let target = "\(path)/\(fileName)"

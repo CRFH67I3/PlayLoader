@@ -107,22 +107,22 @@ enum AppInstaller {
                 try await afc.makeDirectory(at: path)
                 continue
             }
+            let stalled = AppInstallerError.uploadStalled(file.relativePath, destination)
             do {
                 let contents = try Data(contentsOf: file.url, options: .mappedIfSafe)
                 let handle = try await afc.openFile(at: path, mode: .writeOnly)
                 for start in stride(from: contents.startIndex, to: contents.endIndex, by: writeChunk) {
                     let piece = contents.subdata(in: start..<min(start + writeChunk, contents.endIndex))
-                    try await withTimeout(file.relativePath, destination) { try await handle.write(piece) }
+                    try await withTimeout(writeTimeout, orThrow: stalled) { try await handle.write(piece) }
                 }
-                try await withTimeout(file.relativePath, destination) { try await handle.close() }
+                try await withTimeout(writeTimeout, orThrow: stalled) { try await handle.close() }
             } catch {
                 Log.add("upload failed at \(file.relativePath): \(Log.describe(error))", .install)
                 throw error
             }
             uploaded += file.size
             Log.add("uploaded \(file.relativePath) (\(file.size) bytes, \(uploaded)/\(total))", .install)
-            let fraction = Double(uploaded) / Double(total)
-            Task { await progress(InstallProgress(step: .upload, fraction: fraction)) }
+            await progress(InstallProgress(step: .upload, fraction: Double(uploaded) / Double(total)))
         }
 
         Log.add("upload finished, starting installation proxy", .install)
@@ -139,8 +139,9 @@ enum AppInstaller {
         }
         Log.add("installation proxy finished", .install)
 
-        let sideStoreFolder = SideStorePairing.documentsFolder(for: app)
-        if let folder = sideStoreFolder, let identifier = bundleIdentifier(of: app) {
+        let identifier = bundleIdentifier(of: app)
+        let sideStoreFolder = SideStorePairing.documentsFolder(for: app, identifier: identifier)
+        if let folder = sideStoreFolder, let identifier {
             Log.add("placing pairing file for SideStore in Documents/\(folder)", .install)
             do {
                 try await SideStorePairing.place(PairingStore.pairingFileURL(for: destination), on: device, bundleIdentifier: identifier, folder: folder)
@@ -218,40 +219,3 @@ enum AppInstaller {
 
 private let writeChunk = 1024 * 1024
 private let writeTimeout: Duration = .seconds(30)
-
-private func withTimeout(_ file: String, _ destination: InstallationDestination, _ operation: @escaping @Sendable () async throws -> Void) async throws {
-    let gate = TimeoutGate()
-    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-        gate.continuation = continuation
-        let work = Task {
-            do {
-                try await operation()
-                gate.finish(.success(()))
-            } catch {
-                gate.finish(.failure(error))
-            }
-        }
-        Task {
-            try? await Task.sleep(for: writeTimeout)
-            if gate.finish(.failure(AppInstallerError.uploadStalled(file, destination))) {
-                Log.add("write timed out after \(writeTimeout) at \(file)", .install)
-                work.cancel()
-            }
-        }
-    }
-}
-
-private final class TimeoutGate: @unchecked Sendable {
-    private let lock = NSLock()
-    var continuation: CheckedContinuation<Void, Error>?
-
-    @discardableResult
-    func finish(_ result: Result<Void, Error>) -> Bool {
-        lock.withLock {
-            guard let continuation else { return false }
-            self.continuation = nil
-            continuation.resume(with: result)
-            return true
-        }
-    }
-}
