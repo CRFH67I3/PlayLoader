@@ -21,6 +21,7 @@ enum AnisettePoolError: LocalizedError {
 
 actor AnisettePool {
     static let builtIn = [
+        "https://ani.playloader.app",
         "https://ani.sidestore.io",
         "https://ani.sidestore.app",
         "https://ani.sidestore.zip",
@@ -41,7 +42,6 @@ actor AnisettePool {
         "https://ani.idevicehacked.com"
     ]
     static let listURL = URL(string: "https://servers.sidestore.io/servers.json")!
-    private static let currentKey = "anisetteServer"
     private static let selectedKey = "anisetteServerSelected"
 
     private(set) var servers: [String]
@@ -70,7 +70,7 @@ actor AnisettePool {
         if let selected, !all.contains(selected) { all.append(selected) }
         self.servers = all
         self.selected = selected
-        current = selected ?? defaults.string(forKey: Self.currentKey).flatMap { all.contains($0) ? $0 : nil } ?? all[0]
+        current = selected ?? all[0]
     }
 
     func fetch() async throws -> AnisetteData {
@@ -92,7 +92,6 @@ actor AnisettePool {
                 continue
             }
             current = server
-            defaults.set(server, forKey: Self.currentKey)
             return data
         }
         Log.add("every anisette server failed", .account)
@@ -102,10 +101,7 @@ actor AnisettePool {
     func select(_ server: String?) {
         selected = server
         defaults.set(server, forKey: Self.selectedKey)
-        if let server {
-            current = server
-            defaults.set(server, forKey: Self.currentKey)
-        }
+        if let server { current = server }
     }
 
     func refreshList() async {
