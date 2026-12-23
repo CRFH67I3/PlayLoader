@@ -48,6 +48,8 @@ PlayLoader is a fully on device sideloader that can install any .ipa file or dir
 - To install on the same iPad: iPadOS 27 or later (older versions need a pairing file made on a computer)
 - To install on another iPhone or iPad: iPadOS 18 or later on this iPad and iOS 27 or later on the other device
 
+⚠️ On some devices (namely A12Z and A13 Bionic chips), PlayLoader will not build, and neither would any Playground. **This is an Apple issue,** and we can't do much about it until they decide to fix this issue. **Please do not make an issue post about it, as it will probably be closed without warning!**
+
 ## How did we do this?
 
 Swift Playgrounds can build and run real apps right on an iPad, but only from Swift source code. It can't link prebuilt libraries, build Rust or C/C++ code (which is what EM Proxy + more is written in), or use C headers. Almost every tool that installs apps without a computer is built on exactly those, so we rewrote the parts we needed in Swift! (this was very hard :3) Our rewrites do still need refactoring, and we're working on them whenever we can.
